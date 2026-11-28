@@ -1,0 +1,14 @@
+// Goost's native part: the few libc facts Goose cannot express itself.
+// Everything else — the reactor, timers, socket state, buffers — is Goose.
+//
+//   * errno is thread-local in libc, so it needs a call, not a symbol;
+//   * getaddrinfo allocates a linked list Goose cannot walk (Goose has no
+//     pointers), so it is flattened into an array of IPv4 addresses here;
+//   * SIGPIPE must be ignored before the first send(), or a closed peer
+//     takes the process down instead of returning EPIPE.
+c_sources = ["src/goost_native.c"];
+c_include = ["src"];
+
+// libc is "c" on every platform; map it to the file each loader installs.
+dylibs_linux = ["c=libc.so.6"];
+dylibs_macos = ["c=libSystem.B.dylib"];
