@@ -1,4 +1,4 @@
-// Goost — an asio-shaped I/O library written in Goose.
+// The asio library of the goost package: shared definitions.
 //
 // The library is POSIX/Linux: its reactor is epoll(7) and its sockets are
 // non-blocking fd's, the same mechanism Boost.Asio's Linux backend uses.
@@ -11,7 +11,7 @@
 // mapping, the constants of the system-call interface, and byte-order and
 // clock helpers.
 
-namespace goost;
+namespace asio;
 import os;
 
 // A completion's error. `Ok` is success; `Again` and `InProgress` are

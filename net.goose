@@ -8,7 +8,9 @@
 // to an async call, which is what makes "which thread owns this socket" a
 // compile-time, not a runtime, question.
 
-namespace goost;
+namespace asio;
+import common;
+import io;
 
 // IPv4 endpoint, host byte order (0x7f000001 is 127.0.0.1).
 struct Endpoint { ip: u32, port: u16 }

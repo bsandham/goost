@@ -14,14 +14,13 @@
 // asio's shared_ptr<Session>: the table is caller-owned, a slot is reused
 // from a free list, and no reference count is touched on the hot path.
 import goost from "..";
-import goost.io;
-import goost.net;
+import goost.asio;
 
 let BUF: i64 = 32768;
 
 struct Session {
     used: bool = false,
-    sock: goost::Socket,
+    sock: asio::Socket,
     buf: u8[BUF],
 }
 
@@ -31,81 +30,81 @@ struct Stats {
     bytes: i64 = 0,
 }
 
-fn session_close(ctx: goost::Context&, sessions: Session[>..]&, free: i32[>..<]&, idx: i64) {
+fn session_close(ctx: asio::Context&, sessions: Session[>..]&, free: i32[>..<]&, idx: i64) {
     if !sessions[idx].used { return; }
-    goost::close(ctx, sessions[idx].sock);
+    asio::close(ctx, sessions[idx].sock);
     sessions[idx].used = false;
     free.push(idx as i32);
 }
 
 fn serve(port: u16, share_port: bool, seconds: i64) {
-    var ctx = goost::Context { .. };
-    if goost::init(ctx) != goost::Err.Ok { abort("epoll"); }
-    var acc = goost::Acceptor { .. };
-    let ep = goost::make_endpoint(0x7f000001, port);
-    let e = goost::listen(acc, ep, 1024, share_port);
-    if e != goost::Err.Ok { abort(str("listen: ", goost::err_name(e))); }
+    var ctx = asio::Context { .. };
+    if asio::init(ctx) != asio::Err.Ok { abort("epoll"); }
+    var acc = asio::Acceptor { .. };
+    let ep = asio::make_endpoint(0x7f000001, port);
+    let e = asio::listen(acc, ep, 1024, share_port);
+    if e != asio::Err.Ok { abort(str("listen: ", asio::err_name(e))); }
 
     var sessions: Session[>..] = [];
     var free: i32[>..<] = [];
     var stats = Stats { .. };
 
     if seconds > 0 {
-        var t = goost::make_timer(ctx);
-        goost::expires_after(t, seconds * 1000);
-        goost::async_wait(ctx, t, goost::TAG_TIMER);
+        var t = asio::make_timer(ctx);
+        asio::expires_after(t, seconds * 1000);
+        asio::async_wait(ctx, t, asio::TAG_TIMER);
     }
 
-    goost::async_accept(ctx, acc, goost::TAG_ACCEPT);
+    asio::async_accept(ctx, acc, asio::TAG_ACCEPT);
     ctx.run() { ev =>
         match ev.op {
             Accept => {
-                if ev.err != goost::Err.Ok {
-                    if ev.err != goost::Err.Aborted { goost::async_accept(ctx, acc, goost::TAG_ACCEPT); }
+                if ev.err != asio::Err.Ok {
+                    if ev.err != asio::Err.Aborted { asio::async_accept(ctx, acc, asio::TAG_ACCEPT); }
                 } else {
                     var idx: i64;
                     if free.len > 0 {
                         idx = free.pop() as i64;
-                        sessions[idx].sock = goost::socket_from_fd(ev.n);
+                        sessions[idx].sock = asio::socket_from_fd(ev.n);
                     } else {
                         sessions.push(Session { .. });
                         idx = sessions.len - 1;
-                        sessions[idx].sock = goost::socket_from_fd(ev.n);
+                        sessions[idx].sock = asio::socket_from_fd(ev.n);
                     }
                     sessions[idx].used = true;
                     stats.accepted += 1;
-                    goost::no_delay(sessions[idx].sock, true);
-                    goost::async_read_some(ctx, sessions[idx].sock, sessions[idx].buf[..], idx);
-                    goost::async_accept(ctx, acc, goost::TAG_ACCEPT);
+                    asio::no_delay(sessions[idx].sock, true);
+                    asio::async_read_some(ctx, sessions[idx].sock, sessions[idx].buf[..], idx);
+                    asio::async_accept(ctx, acc, asio::TAG_ACCEPT);
                 }
             },
             Read => {
                 let idx = ev.tag;
                 guard sessions[idx].used;
-                if ev.err != goost::Err.Ok {
+                if ev.err != asio::Err.Ok {
                     session_close(ctx, sessions, free, idx);
                 } else {
                     stats.requests += 1;
                     stats.bytes += ev.n;
-                    goost::async_write(ctx, sessions[idx].sock, sessions[idx].buf[..ev.n], idx);
+                    asio::async_write(ctx, sessions[idx].sock, sessions[idx].buf[..ev.n], idx);
                 }
             },
             Write => {
                 let idx = ev.tag;
                 guard sessions[idx].used;
-                if ev.err != goost::Err.Ok {
+                if ev.err != asio::Err.Ok {
                     session_close(ctx, sessions, free, idx);
                 } else {
-                    goost::async_read_some(ctx, sessions[idx].sock, sessions[idx].buf[..], idx);
+                    asio::async_read_some(ctx, sessions[idx].sock, sessions[idx].buf[..], idx);
                 }
             },
             Timer => {
-                goost::stop(ctx);
+                asio::stop(ctx);
             },
             _ => {},
         }
     };
-    goost::close(ctx, acc);
+    asio::close(ctx, acc);
     print("goost echo port=", port, " accepted=", stats.accepted, " requests=", stats.requests,
           " bytes=", stats.bytes, " sessions=", sessions.len);
 }

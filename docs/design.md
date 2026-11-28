@@ -1,8 +1,11 @@
 # Goost design: asio's semantics in Goose's model
 
-This note records what each part of Boost.Asio became, which Goose features did
-the work, and where the reimplementation is weaker than the original by
-construction rather than by accident.
+The repository is the `goost` package; its library is the `asio` module
+(`import goost.asio;`, namespace `asio`, one file per area: `common.goose`,
+`io.goose`, `net.goose`, `buffer.goose`). This note records what each part of
+Boost.Asio became, which Goose features did the work, and where the
+reimplementation is weaker than the original by construction rather than by
+accident.
 
 ## 1. The completion model
 
@@ -63,7 +66,7 @@ initiating function" rule).
 
 Read and write slots are independent per descriptor, so a read and a write may
 be in flight at once, as in asio. Closing a socket through its context
-(`goost::close(ctx, sock)`) cancels both directions with `Err.Aborted`; closing
+(`asio::close(ctx, sock)`) cancels both directions with `Err.Aborted`; closing
 the raw fd does not, because the reactor cannot know.
 
 Timers are a binary min-heap of `(deadline, tag, timer id)`. `cancel` marks the
@@ -78,7 +81,7 @@ handler, the handler holds the session, the session holds the socket. Goost
 has no heap and no reference counting, so a session is a slot:
 
 ```goose
-struct Session { used: bool, sock: goost::Socket, buf: u8[32768] }
+struct Session { used: bool, sock: asio::Socket, buf: u8[32768] }
 var sessions: Session[>..] = [];
 var free: i32[>..<] = [];       // slots reused, like a slab
 ```

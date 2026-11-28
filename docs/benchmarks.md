@@ -7,7 +7,7 @@ Two echo servers with the same design and the same tuning, plus a raw
 
 | server | source | threads | notes |
 |---|---|---|---|
-| `raw/N` | `bench/raw_echo.cpp` | 1 or 4 | hand-written epoll, one-shot re-arm, no session objects |
+| `raw/N` | `bench/raw_echo.cpp` | 1 or 4 | hand-written epoll, one-shot re-arm, accepts in a loop |
 | `goost/N` | `examples/echo_server.goose` | 1 or 4 | Goost, session table, `SO_REUSEPORT` when N > 1 |
 | `asio/N` | `bench/asio_echo.cpp` | 1 or 4 | Boost.Asio 1.83, `shared_ptr<Session>`, `SO_REUSEPORT` when N > 1 |
 
@@ -37,6 +37,11 @@ The machine is a WSL2 guest on a 13th-gen i5-13420H (12 logical CPUs).
 The virtualized loopback path dominates the absolute latency: a raw epoll
 server is a reliable floor, and both libraries sit on it.
 
+**Compare within a table, not across sessions.** The same binaries measured
+~53,000 rps and 38 µs p50 in one session and ~81,000 rps and 27.8 µs p50 in
+another; the WSL2 host's state moves the absolute numbers by up to 2×. The
+ratios between the three servers were the same in both sessions.
+
 Reproduce:
 
 ```sh
@@ -48,48 +53,54 @@ python3 bench/idle_rss.py --conns 1000
 
 | server | ping-pong rps | 1-conn rps | p50 µs | p99 µs | stream MiB/s | conns/s | server CPU s (ping-pong) | peak RSS kB |
 |---|---|---|---|---|---|---|---|---|
-| raw/1 | 53,488 | 23,567 | 39.1 | 96.4 | 1,998 | 14,774 | 4.0 | 4,848 |
-| raw/4 | 51,395 | 22,133 | 37.9 | 119 | 1,882 | 14,675 | 6.4 | 8,856 |
-| goost/1 | 53,133 | 22,694 | 37.8 | 95.1 | 2,031 | 14,823 | 4.0 | 2,800 |
-| goost/4 | 52,968 | 23,412 | 38.1 | 91.5 | 1,973 | 14,689 | 6.3 | 3,456 |
-| asio/1 | 51,393 | 23,409 | 38.2 | 95.5 | 1,853 | 14,675 | 4.0 | 3,592 |
-| asio/4 | 50,548 | 22,442 | 38.4 | 122 | 1,771 | 14,574 | 6.7 | 3,888 |
+| raw/1 | 80,926 | 33,708 | 27.7 | 61.5 | 2,795 | 15,691 | 4.0 | 4,848 |
+| raw/4 | 93,223 | 33,287 | 27.7 | 63.5 | 2,820 | 57,131 | 6.5 | 9,156 |
+| goost/1 | 81,397 | 33,159 | 27.8 | 86.5 | 2,825 | 15,569 | 4.0 | 2,800 |
+| goost/4 | 93,954 | 32,157 | 27.8 | 62.2 | 2,793 | 15,320 | 6.5 | 3,484 |
+| asio/1 | 75,763 | 33,307 | 27.9 | 61.0 | 2,712 | 15,458 | 4.0 | 3,592 |
+| asio/4 | 92,886 | 32,045 | 28.2 | 62.2 | 2,831 | 15,280 | 6.7 | 3,888 |
 
 Reading the table:
 
-* **Throughput and latency are at the syscall floor.** Goost is within noise
-  of a hand-written epoll server, which has no library, no session object and
-  no dispatch at all. Against Asio, Goost is 3–5 % ahead on ping-pong and
-  9–11 % ahead on bulk streaming; p50 is 0.4–0.6 µs lower; server CPU time is
-  the same (4.0 s single-threaded; 6.3 vs 6.7 s on four threads).
-* **CPU efficiency is identical.** The ping-pong workload is syscall-bound:
-  each round trip costs one `epoll_wait`, one `recv`, one `send` and one
-  `EPOLL_CTL_MOD` on the server either way, so the handler-dispatch difference
-  (inline jump vs `std::function`/lambda + refcount) hides under it.
-* **Multi-threading scales the same way.** Both use one context per thread with
-  `SO_REUSEPORT`: no shared state, no strands, no work stealing. Four threads
-  do not beat one here because the single client-side generator and the
-  virtualized loopback are the bottleneck; the point is that the 4-thread
-  server does not lose ground.
-* **Churn is the noisy metric.** Repeated 3-second churn runs of the same
-  binary ranged from 13 k to 38 k connections/s on this box (ephemeral-port
-  and `TIME_WAIT` effects on the client, accept-queue timing on the server).
-  The harness medians above are all ~14.7 k. In a best-of-five 8-thread
-  sample, goost reached 37.8 k and Asio 33.4 k, both with zero errors. Treat
-  churn as "no worse than Asio", not as a precise number.
+* **Throughput is at the syscall floor.** Goost is within noise of a
+  hand-written epoll server, which has no library, no session object and no
+  dispatch at all: 81.4 k vs 80.9 k rps single-threaded, 94.0 k vs 93.2 k on
+  four. Against Asio, Goost is 7 % ahead on the single-threaded ping-pong and
+  1 % ahead on four threads.
+* **Latency is the same.** p50 is 27.7–28.2 µs for all three servers. The
+  p99 figures (61–87 µs) move by 20 µs between runs; no server is reliably
+  better.
+* **Bulk streaming is at parity.** 2,825 vs 2,712 MiB/s (single-threaded) and
+  2,793 vs 2,831 MiB/s (four threads): Goost and Asio trade the lead within
+  session noise.
+* **CPU time is identical.** 4.0 s for the 4-second ping-pong on one thread;
+  6.5 vs 6.7 s on four. The workload is syscall-bound: each round trip costs
+  one `epoll_wait`, one `recv`, one `send` and one `EPOLL_CTL_MOD` on the
+  server either way, so inline dispatch versus `std::function` + refcount does
+  not show up in CPU time.
+* **Multi-threading behaves the same.** One context per thread with
+  `SO_REUSEPORT`: no shared state, no strands, no work stealing. Both
+  libraries scale 1 → 4 threads by ~15 % on ping-pong here, because the single
+  client-side generator and the virtualized loopback are the ceiling.
+* **Churn is not a usable ranking.** Repeated runs of the same binaries ranged
+  from 15 k to 90 k connections/s for all three servers. What limits a run is
+  ephemeral-port reuse and SYN retransmit timing on the client side, not the
+  accept path; the number moves by 5× between runs of the same binary. The
+  medians above are what the harness saw; take the churn column as "all three
+  are in the same place", nothing finer.
 
 ## Memory per connection
 
 `bench/idle_rss.py` opens 1000 connections, sends nothing, and reads the
-server's peak RSS. Both servers declare a 32 KiB session buffer.
+server's peak RSS. All three declare a 32 KiB per-connection buffer.
 
 | server | base RSS | peak RSS with 1000 idle conns | per connection |
 |---|---|---|---|
-| raw/1 | 3,276 kB | 52,464 kB | 50,368 B |
-| goost/1 | 1,664 kB | 33,844 kB | 32,952 B |
-| asio/1 | 3,420 kB | 8,008 kB | 4,698 B |
-| goost/4 | 1,940 kB | 34,636 kB | 33,480 B |
-| asio/4 | 3,636 kB | 8,252 kB | 4,726 B |
+| raw/1 | 3,428 kB | 52,432 kB | 50,180 B |
+| goost/1 | 1,792 kB | 33,852 kB | 32,829 B |
+| asio/1 | 3,416 kB | 8,004 kB | 4,698 B |
+| goost/4 | 1,896 kB | 34,592 kB | 33,480 B |
+| asio/4 | 3,636 kB | 8,248 kB | 4,722 B |
 
 This is the one clear loss, and it is a property of the memory model rather
 than of the reactor. Goost default-initializes the whole fixed array when a
@@ -101,19 +112,19 @@ that has only exchanged 64 bytes.
 The buffer, not the bookkeeping, is the difference: rebuilding the same
 server with a 4 KiB buffer measured 4,169 B/connection, i.e. ~100 bytes of
 slot-table state above the declared buffer. Under real traffic that fills the
-buffer, the two converge; the gap is the *eager* cost, not overhead per connection.
-Size buffers to the protocol and it disappears.
+buffer, the two converge; the gap is the *eager* cost, not overhead per
+connection. Size buffers to the protocol and it disappears.
 
-Base RSS also shows the fixed costs: the Goost server starts at 1.7 MiB
-(Goose runtime + one arena), Asio at 3.4 MiB (libstdc++ + Asio templates), and
-the raw server at 3.3 MiB (its per-fd 32 KiB table zeroed by `resize`).
+Base RSS also shows the fixed costs: the Goost server starts at 1.8 MiB (Goose
+runtime + one arena), Asio at 3.4 MiB (libstdc++ + Asio templates), and the
+raw server at 3.4 MiB (its per-fd 32 KiB table, zeroed by `resize`).
 
 ## Size and build cost
 
 | | Goost | Boost.Asio | raw epoll |
 |---|---|---|---|
-| library source | 1,200 lines of Goose + 61 lines of C | header-only, thousands of lines | — |
-| server source | 141 lines of Goose | 107 lines of C++ | 110 lines of C++ |
+| library source | 1,222 lines of Goose + 61 lines of C | header-only, thousands of lines | — |
+| server source | 140 lines of Goose | 107 lines of C++ | 110 lines of C++ |
 | server binary | 107 KB | 196 KB | 27 KB |
 | build + link | 1.0 s (`goose build`) | 5.7 s (`g++ -O2`) | 0.2 s |
 
@@ -154,10 +165,11 @@ Costs and inefficiencies, all measured or structural:
    turns into one big inlined dispatch block, which costs compile time and
    instruction-cache pressure as it grows.
 3. **One accept per completion.** `async_accept` holds one pending accept, as
-   Asio does, so churn pays one completion plus one `EPOLL_CTL_MOD` per
-   connection. The raw server, which loops `accept4` until `EAGAIN`, reached
-   2× the churn rate in some runs. A batch-accept API is the obvious fix and
-   is not implemented.
+   Asio does, so each new connection costs one completion and one
+   `EPOLL_CTL_MOD` on top of the `accept4`. The raw server loops `accept4`
+   until `EAGAIN`; in this environment the difference could not be measured
+   (churn is dominated by client-side effects), but it is a structural extra
+   cost per connection that a batch-accept API would remove.
 4. **Synchronous DNS.** `resolve()` runs `getaddrinfo` on the reactor thread;
    Asio has `async_resolve` backed by a thread pool.
 5. **No coroutines.** There is no `co_await` equivalent; asynchronous code is

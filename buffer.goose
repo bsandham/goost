@@ -8,7 +8,7 @@
 // client cannot make the server's memory grow — backpressure is the
 // capacity, not a policy.
 
-namespace goost;
+namespace asio;
 
 let BUFFER_CAP: i64 = 4096;
 

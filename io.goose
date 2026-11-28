@@ -1,4 +1,5 @@
-// Goost's io_context: an epoll reactor with asio's completion semantics.
+// asio::Context — the io_context: an epoll reactor with asio's completion
+// semantics.
 //
 // In Boost.Asio a handler is a heap-allocated callable the context stores
 // until the operation finishes. Goose has no closures and cannot store a
@@ -14,7 +15,8 @@
 // the enclosing function's locals, exactly what a lambda captures in Asio,
 // but it is checked and stack-resident rather than heap-allocated.
 
-namespace goost;
+namespace asio;
+import common;
 
 // What finished. Accept and Connect map to asio's async_accept/async_connect,
 // Read/Write to async_read[_some]/async_write[_some], Timer to a

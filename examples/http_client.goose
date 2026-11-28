@@ -7,8 +7,7 @@
 // loop -> print) with Goost's tags instead of lambdas, and a steady_timer
 // that cancels the whole exchange on timeout.
 import goost from "..";
-import goost.io;
-import goost.net;
+import goost.asio;
 
 let TAG_TIMEOUT: i64 = 100;
 
@@ -17,22 +16,22 @@ fn main() {
     let host = if args.len > 1 { args[1] } else { "example.com" };
     let path = if args.len > 2 { args[2] } else { "/" };
 
-    var ctx = goost::Context { .. };
-    if goost::init(ctx) != goost::Err.Ok { abort("epoll"); }
+    var ctx = asio::Context { .. };
+    if asio::init(ctx) != asio::Err.Ok { abort("epoll"); }
 
-    var eps: goost::Endpoint[>..] = [];
-    let re = goost::resolve(host, 80, eps);
-    if re != goost::Err.Ok { abort(str("resolve ", host, ": ", goost::err_name(re))); }
+    var eps: asio::Endpoint[>..] = [];
+    let re = asio::resolve(host, 80, eps);
+    if re != asio::Err.Ok { abort(str("resolve ", host, ": ", asio::err_name(re))); }
     print("resolved ", host, " to ", eps[0]);
 
-    var sock = goost::Socket { .. };
-    var timer = goost::make_timer(ctx);
-    goost::expires_after(timer, 5000);
-    goost::async_wait(ctx, timer, TAG_TIMEOUT);
+    var sock = asio::Socket { .. };
+    var timer = asio::make_timer(ctx);
+    asio::expires_after(timer, 5000);
+    asio::async_wait(ctx, timer, TAG_TIMEOUT);
 
     var request: u8[>..] = [];
     format(request, "GET ", path, " HTTP/1.0\r\nHost: ", host, "\r\nUser-Agent: goost\r\n\r\n");
-    if goost::connect_async(ctx, sock, eps[0], goost::TAG_CONNECT) != goost::Err.Ok { abort("connect"); }
+    if asio::connect_async(ctx, sock, eps[0], asio::TAG_CONNECT) != asio::Err.Ok { abort("connect"); }
 
     var body: u8[>..] = [];
     var buf: u8[8192] = [0; 8192];
@@ -41,43 +40,43 @@ fn main() {
     ctx.run() { ev =>
         match ev.op {
             Connect => {
-                if ev.err != goost::Err.Ok {
-                    print("connect: ", goost::err_name(ev.err));
+                if ev.err != asio::Err.Ok {
+                    print("connect: ", asio::err_name(ev.err));
                     done = true;
-                    goost::stop(ctx);
+                    asio::stop(ctx);
                 } else {
-                    goost::async_write(ctx, sock, request[..], goost::TAG_WRITE);
+                    asio::async_write(ctx, sock, request[..], asio::TAG_WRITE);
                 }
             },
             Write => {
-                if ev.err != goost::Err.Ok {
-                    print("write: ", goost::err_name(ev.err));
+                if ev.err != asio::Err.Ok {
+                    print("write: ", asio::err_name(ev.err));
                     done = true;
-                    goost::stop(ctx);
+                    asio::stop(ctx);
                 } else {
-                    goost::async_read_some(ctx, sock, buf[..], goost::TAG_READ);
+                    asio::async_read_some(ctx, sock, buf[..], asio::TAG_READ);
                 }
             },
             Read => {
                 if ev.n > 0 { body.append(buf[..ev.n]); }
-                if ev.err == goost::Err.Eof {
+                if ev.err == asio::Err.Eof {
                     done = true;
-                    goost::stop(ctx);
-                } else if ev.err != goost::Err.Ok {
-                    print("read: ", goost::err_name(ev.err));
+                    asio::stop(ctx);
+                } else if ev.err != asio::Err.Ok {
+                    print("read: ", asio::err_name(ev.err));
                     done = true;
-                    goost::stop(ctx);
+                    asio::stop(ctx);
                 } else if body.len > 8192 * 64 {
                     done = true;
-                    goost::stop(ctx);
+                    asio::stop(ctx);
                 } else {
-                    goost::async_read_some(ctx, sock, buf[..], goost::TAG_READ);
+                    asio::async_read_some(ctx, sock, buf[..], asio::TAG_READ);
                 }
             },
             Timer => {
                 print("timed out");
                 done = true;
-                goost::stop(ctx);
+                asio::stop(ctx);
             },
             _ => {},
         }
@@ -92,6 +91,6 @@ fn main() {
         print("status: ", first);
         print("got ", body.len, " bytes");
     }
-    goost::cancel_timer(ctx, timer);
-    goost::close(ctx, sock);
+    asio::cancel_timer(ctx, timer);
+    asio::close(ctx, sock);
 }

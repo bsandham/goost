@@ -1,2 +1,11 @@
 bench/build/
 *.o
+examples/echo_async
+examples/echo_server
+examples/http_client
+examples/ticker
+test/test_address
+test/test_buffer
+test/test_errors
+test/test_io
+test/test_timer
