@@ -30,9 +30,9 @@ CLK_TCK = os.sysconf("SC_CLK_TCK")
 
 # One entry per server. `kind` picks the load modes that make sense for it.
 SERVERS = {
-    "goost-http": dict(kind="http", binary=os.path.join(ROOT, "examples", "http_server"), args=["1", "0"]),
+    "goost-http": dict(kind="http", binary=os.path.join(BUILD, "goost_http"), args=["1", "0"]),
     "beast-http": dict(kind="http", binary=os.path.join(BUILD, "beast_http"), args=["1"]),
-    "goost-ws": dict(kind="ws", binary=os.path.join(ROOT, "examples", "ws_echo"), args=["1", "0"]),
+    "goost-ws": dict(kind="ws", binary=os.path.join(BUILD, "goost_ws"), args=["1", "0"]),
     "beast-ws": dict(kind="ws", binary=os.path.join(BUILD, "beast_ws"), args=["1"]),
 }
 
