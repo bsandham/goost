@@ -37,9 +37,10 @@ fn session_close(ctx: asio::Context&, sessions: Session[>..]&, free: i32[>..<]&,
     free.push(idx as i32);
 }
 
-fn serve(port: u16, share_port: bool, seconds: i64) {
+fn serve(port: u16, share_port: bool, seconds: i64, persist: bool) {
     var ctx = asio::Context { .. };
     if asio::init(ctx) != asio::Err.Ok { abort("epoll"); }
+    if persist { asio::persist_interest(ctx); }
     var acc = asio::Acceptor { .. };
     let ep = asio::make_endpoint(0x7f000001, port);
     let e = asio::listen(acc, ep, 1024, share_port);
@@ -109,7 +110,7 @@ fn serve(port: u16, share_port: bool, seconds: i64) {
           " bytes=", stats.bytes, " sessions=", sessions.len);
 }
 
-thread_fn serve_thread(port: u16, seconds: i64) { serve(port, true, seconds); }
+thread_fn serve_thread(port: u16, seconds: i64, persist: bool) { serve(port, true, seconds, persist); }
 
 fn arg_or(i: i64, fallback: i64) -> i64 {
     if arg_count() <= i { return fallback; }
@@ -130,11 +131,12 @@ fn main() {
     let port = arg_or(1, 9100) as u16;
     let threads = arg_or(2, 1);
     let seconds = arg_or(3, 0);
+    let persist = arg_or(4, 0) != 0;
     if threads <= 1 {
-        serve(port, false, seconds);
+        serve(port, false, seconds, persist);
     } else {
         var ids: i64[>..] = [];
-        for i in threads { ids.push(thread_spawn(serve_thread, port, seconds)); }
+        for i in threads { ids.push(thread_spawn(serve_thread, port, seconds, persist)); }
         for id in ids { thread_wait(id); }
     }
 }

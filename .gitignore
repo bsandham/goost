@@ -9,3 +9,7 @@ test/test_buffer
 test/test_errors
 test/test_io
 test/test_timer
+examples/http_server
+examples/ws_echo
+test/test_http
+test/test_websocket

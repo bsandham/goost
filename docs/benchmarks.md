@@ -132,6 +132,30 @@ The Goost binary carries the Goose runtime and the compiled library, so 107 KB
 is the whole program; the Asio binary is one `shared_ptr`-and-lambda server
 with its template instantiations.
 
+## One optimisation tried, and what it measured
+
+Asio's `epoll_reactor` (and goost by default) registers every descriptor with
+`EPOLLONESHOT`, so the kernel drops the interest when it reports an event and
+the reactor issues an `EPOLL_CTL_MOD` when the handler starts the next
+operation. A hand-written server usually keeps the interest armed instead, and
+goost can now do that too:
+
+```goose
+asio::init(ctx);
+asio::persist_interest(ctx);     // keep the mask armed: no per-op MOD
+```
+
+Measured with the same echo server and load generator, five alternating runs
+of each: 12.45 µs of server CPU per round trip with one-shot arming, 12.27 µs
+with persistent arming (about 1 %, the cost of one `epoll_ctl` on this host),
+no errors under 256 KiB streaming or 34 k connections/s of churn. The raw
+epoll server is 12.36 µs, so the remaining library overhead is under 1 % and
+the benchmark has nothing left to win: the machine, not the library, decides
+these four syscalls. Persistent arming stays an option rather than the
+default, because a handler that stops reading while data is pending makes the
+kernel report the descriptor again, and the reactor then has to drop the
+interest itself (the `spare` path in `dispatch_ready`).
+
 ## Efficiency summary
 
 Gains from using Goose rather than C++/Asio:

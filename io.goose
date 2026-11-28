@@ -94,7 +94,8 @@ root struct Context {
     rds: ReadOp[>..] = [],
     wrs: WriteOp[>..] = [],
     reg: u8[>..] = [],          // 1 once the fd is in the epoll set
-    armed: u8[>..] = [],        // interest the kernel last armed (EPOLLONESHOT)
+    armed: u8[>..] = [],        // interest the kernel last armed
+    persist: bool = false,      // keep interest armed: no EPOLLONESHOT, no per-op MOD
     timers: TimerEnt[>..] = [],
     ntimers: i64 = 0,
     evbuf: EpollEvent[EVBUF],
@@ -109,6 +110,26 @@ fn init(c: Context&) -> Err {
 }
 
 fn is_open(c: Context&) -> bool { return c.epfd >= 0; }
+
+// Keep the kernel's interest in a descriptor armed across completions, the
+// way a hand-written epoll server does, instead of EPOLLONESHOT with one
+// EPOLL_CTL_MOD per operation. Set it before the first operation.
+//
+// Asio's epoll_reactor, and goost by default, register with EPOLLONESHOT: the
+// kernel drops the interest when it reports an event, so the reactor has to
+// issue an EPOLL_CTL_MOD when the handler starts the next operation. That is
+// one syscall per operation on top of the recv or send itself.
+//
+// With persistent arming the interest survives the event. A handler that
+// starts the next operation in the same direction as the one that finished
+// (read, then read again; or read, write, read as an echo server does) finds
+// the mask already armed and issues no MOD at all. The price is that the
+// kernel keeps reporting a descriptor while data or buffer space is there,
+// so the reactor must drop the interest itself when it reports a direction no
+// operation is waiting on; that is the `spare` path in dispatch_ready(), and
+// it costs a MOD only in that case — pipelined input, or a handler that stops
+// reading for a while.
+fn persist_interest(c: Context&) { c.persist = true; }
 
 fn work_started(c: Context&) { c.work += 1; }
 fn work_finished(c: Context&) { if c.work > 0 { c.work -= 1; } }
@@ -156,9 +177,11 @@ fn refresh(c: Context&, fd: i32) -> bool {
     var mask: u32 = 0;
     if c.rds[i].active { mask |= EPOLLIN; }
     if c.wrs[i].active { mask |= EPOLLOUT; }
+    var flags: u32 = EPOLLRDHUP;
+    if !c.persist { flags |= EPOLLONESHOT; }
     if c.reg[i] == 0 {
         if mask != 0 {
-            var ev = EpollEvent { events: mask | EPOLLONESHOT | EPOLLRDHUP, data: fd as u64 };
+            var ev = EpollEvent { events: mask | flags, data: fd as u64 };
             if epoll_ctl(c.epfd, EPOLL_CTL_ADD, fd, ev) == 0 {
                 c.reg[i] = 1;
                 c.armed[i] = mask as u8;
@@ -167,7 +190,7 @@ fn refresh(c: Context&, fd: i32) -> bool {
             }
         }
     } else if c.armed[i] != mask as u8 {
-        var ev = EpollEvent { events: mask | EPOLLONESHOT | EPOLLRDHUP, data: fd as u64 };
+        var ev = EpollEvent { events: mask | flags, data: fd as u64 };
         if epoll_ctl(c.epfd, EPOLL_CTL_MOD, fd, ev) == 0 {
             c.armed[i] = mask as u8;
         } else {
@@ -426,7 +449,10 @@ fn on_readable(c: Context&, fd: i32) {
         // asio's acceptor holds one pending accept, so take one connection.
         c.rds[i] = ReadOp { .. };
         c.nops -= 1;
-        refresh(c, fd);
+        // With persistent arming the listening socket stays armed, so the
+        // next connection is reported without a MOD; without it the kernel
+        // dropped the interest on delivery and it has to be re-armed here.
+        if !c.persist { refresh(c, fd); }
         let cfd = accept4(fd, 0, 0, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if cfd >= 0 {
             c.posts.push(Event { op: Op.Accept, tag: tag, fd: fd, n: cfd, err: Err.Ok });
@@ -521,14 +547,29 @@ fn on_error(c: Context&, fd: i32) {
 fn dispatch_ready(c: Context&, fd: i32, mask: u32) {
     let i = fd as i64;
     guard i < c.armed.len else { return; }
-    // EPOLLONESHOT: the kernel disarmed this descriptor when it reported.
-    c.armed[i] = 0;
-    if (mask & EPOLLIN) != 0 { on_readable(c, fd); }
-    if (mask & EPOLLOUT) != 0 { on_writable(c, fd); }
-    if (mask & (EPOLLERR | EPOLLHUP)) != 0 { on_error(c, fd); }
+    if !c.persist {
+        // EPOLLONESHOT: the kernel disarmed this descriptor when it reported.
+        c.armed[i] = 0;
+    }
+    // A direction reported with no operation waiting on it: persistent
+    // arming has to stop the kernel from reporting it again, so refresh()
+    // below drops the interest.
+    var spare = false;
+    if (mask & EPOLLIN) != 0 {
+        if c.rds[i].active { on_readable(c, fd); } else { spare = true; }
+    }
+    if (mask & EPOLLOUT) != 0 {
+        if c.wrs[i].active { on_writable(c, fd); } else { spare = true; }
+    }
+    if (mask & (EPOLLERR | EPOLLHUP)) != 0 {
+        on_error(c, fd);
+        spare = true;
+    }
     // Re-arm whatever is still pending (a read that hit EAGAIN, the other
-    // direction of a completed pair), one MOD at most.
-    refresh(c, fd);
+    // direction of a completed pair), one MOD at most. With persistent
+    // arming the interest is still in place unless a direction came back
+    // spare, in which case the handler's next start_* re-arms it.
+    if spare || !c.persist { refresh(c, fd); }
 }
 
 // ---- the loop -----------------------------------------------------------

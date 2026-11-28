@@ -1,17 +1,23 @@
-# Goost: asio
+# Goost: asio and beast
 
-Boost.Asio reimplemented in [Goose](https://github.com/aardappel/goose), the
-memory-safe systems language with no heap, no garbage collector and no
-lifetime annotations.
+Boost.Asio and Boost.Beast reimplemented in
+[Goose](https://github.com/aardappel/goose), the memory-safe systems language
+with no heap, no garbage collector and no lifetime annotations.
 
-The repository is the `goost` package; the library it provides is the `asio`
-module (`import goost.asio;`, namespace `asio`). Goost's asio is an
+The repository is the `goost` package; it provides two modules: `asio`
+(`import goost.asio;`, namespace `asio`) and `beast`
+(`import goost.beast;`, namespace `beast`). Goost's asio is an
 asio-shaped asynchronous I/O library: an `io_context` over
 `epoll(7)`, multi-connection `ip::tcp::socket` and `tcp::acceptor` types with
 `async_accept` / `async_connect` / `async_read[_some]` / `async_write[_some]`,
 a `steady_timer`, `post`/`defer`, and endpoint and name-resolution helpers.
 Everything above the system-call boundary is Goose. Three libc facts — `errno`,
 `getaddrinfo` and `SIGPIPE` — live in a ~70-line C sidecar.
+
+Goost's beast is Beast's shape on top of it: HTTP/1.1 request and response
+heads parsed in place (no allocation, fields as spans into the read buffer),
+chunked decoding, keep-alive, and the WebSocket handshake and frame codec with
+masking. `docs/beast.md` has the mapping and the comparison with Boost.Beast.
 
 ```goose
 import goost from "github.com/bsandham/goost@v0.1.0";   // or "../goost"
@@ -86,7 +92,11 @@ io.goose        Context: epoll reactor, read/write/accept/connect slots,
 net.goose       Endpoint, Socket, Acceptor, resolve, blocking helpers
 buffer.goose    FlatBuffer: fixed-capacity session buffer with framing helpers
 src/goost_native.c   errno, getaddrinfo, SIGPIPE (the only C)
-examples/       echo_async, echo_server (single/multi-threaded), ticker, http_client
+sha1.goose      SHA-1, for the WebSocket handshake
+http.goose      HTTP/1.1 heads, fields, chunked decoding, writers
+websocket.goose WebSocket handshake, frame heads, masking
+beast.goose     the `beast` module: overview, version, module imports
+examples/       echo_async, echo_server, ticker, http_client, http_server, ws_echo
 test/           assert-based tests, run with test/run.sh
 bench/          Goost vs Boost.Asio vs raw epoll (see docs/benchmarks.md)
 ```
@@ -114,6 +124,26 @@ faults the pages that are touched. Absolute numbers move with the WSL2 host;
 compare within a table. Full analysis, including the costs of losing closures
 and coroutines: `docs/benchmarks.md`.
 
+## Measured against Boost.Beast
+
+The same HTTP/1.1 keep-alive server and the same WebSocket echo server, driven
+by one plain-C++ generator (`bench/httpgen.cpp`, no Beast in it), medians of
+three runs (`docs/beast.md`):
+
+| server | HTTP req/s (8 conns) | HTTP p50 | WS frames/s (8 conns) | WS p50 | peak RSS | binary |
+|---|---|---|---|---|---|---|
+| Goost beast | **80,731** | **28.6 µs** | **82,358** | **27.9 µs** | 1.9 MB | 117 KB |
+| Boost.Beast | 56,504 | 31.6 µs | 65,517 | 29.1 µs | 4.4 MB | 1,012 KB |
+
++43 % on HTTP requests and +26 % per WebSocket frame, from the same cause as
+the asio numbers above: parsing in place and writing into a buffer the session
+already owns, where Beast allocates a response, a body string and runs its
+generic parser. With 8 frames pipelined the gap widens to 8× because Goost
+answers a whole batch with one send — that part is a design difference, not
+just overhead, and `docs/beast.md` explains where the comparison stops being
+like-for-like. Build time is 0.7 s against 9–16 s, and the binary is 9–15×
+smaller.
+
 ## Building and running
 
 Goose's compiler is needed to build programs; see the
@@ -124,8 +154,11 @@ build step — a program that imports it compiles the C shim once per toolchain.
 goose build examples/echo_server.goose
 examples/echo_server 9100 1     # one reactor thread
 examples/echo_server 9100 4     # four threads, SO_REUSEPORT
+goose build examples/http_server.goose && examples/http_server 8080 &
+goose build examples/ws_echo.goose && examples/ws_echo 8090 &
 test/run.sh
-python3 bench/run.py            # needs Boost headers for the asio side
+python3 bench/run.py            # asio vs Boost.Asio
+python3 bench/run_beast.py      # beast vs Boost.Beast (needs Boost headers)
 ```
 
 The library targets Linux/`epoll`; the mapping to kqueue or IOCP would live in
