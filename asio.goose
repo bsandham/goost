@@ -14,10 +14,12 @@
 //
 //     import asio;
 //
-// The modules are separate files, and a program that only needs one part
-// may import it directly (`import goost.io;`, `import goost.net;`, …); all
-// of them declare namespace `asio`, so the call sites are the same either
-// way.
+// A program that only needs one part may import it directly
+// (`import goost.io;`, `import goost.net;`, …); all of them declare
+// namespace `asio`, so the call sites are the same either way. This file and
+// its siblings in the package root are only the importable front: the code
+// is in libs/asio/, the tests in libs/asio/test/, the design and the numbers
+// in libs/asio/doc/.
 //
 // The differences from Boost.Asio are deliberate and all follow from Goose
 // having no heap, no closures and no shared mutable memory:
@@ -35,9 +37,9 @@
 //     for session lifetime becomes an index in a table the caller owns).
 
 namespace asio;
-import common;
-import io;
-import net;
-import buffer;
+import .libs.asio.common;
+import .libs.asio.io;
+import .libs.asio.net;
+import .libs.asio.buffer;
 
 let VERSION = "0.1.0";

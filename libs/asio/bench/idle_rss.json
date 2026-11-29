@@ -1,0 +1,32 @@
+{
+  "raw/1": {
+    "base_kb": 3252,
+    "conns": 1000,
+    "peak_kb": 52368,
+    "per_conn_bytes": 50294
+  },
+  "goost/1": {
+    "base_kb": 1780,
+    "conns": 1000,
+    "peak_kb": 33852,
+    "per_conn_bytes": 32841
+  },
+  "asio/1": {
+    "base_kb": 3384,
+    "conns": 1000,
+    "peak_kb": 7972,
+    "per_conn_bytes": 4698
+  },
+  "goost/4": {
+    "base_kb": 1984,
+    "conns": 1000,
+    "peak_kb": 34592,
+    "per_conn_bytes": 33390
+  },
+  "asio/4": {
+    "base_kb": 3640,
+    "conns": 1000,
+    "peak_kb": 8260,
+    "per_conn_bytes": 4730
+  }
+}

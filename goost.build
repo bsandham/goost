@@ -6,8 +6,8 @@
 //     pointers), so it is flattened into an array of IPv4 addresses here;
 //   * SIGPIPE must be ignored before the first send(), or a closed peer
 //     takes the process down instead of returning EPIPE.
-c_sources = ["src/goost_native.c"];
-c_include = ["src"];
+c_sources = ["libs/asio/src/goost_native.c"];
+c_include = ["libs/asio/src"];
 
 // libc is "c" on every platform; map it to the file each loader installs.
 dylibs_linux = ["c=libc.so.6"];

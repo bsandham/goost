@@ -1,15 +1,7 @@
-bench/build/
+# build products of the examples and tests (next to their sources)
+libs/*/example/*
+!libs/*/example/*.goose
+libs/*/test/*
+!libs/*/test/*.goose
+libs/*/bench/build/
 *.o
-examples/echo_async
-examples/echo_server
-examples/http_client
-examples/ticker
-test/test_address
-test/test_buffer
-test/test_errors
-test/test_io
-test/test_timer
-examples/http_server
-examples/ws_echo
-test/test_http
-test/test_websocket

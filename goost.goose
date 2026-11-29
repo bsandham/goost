@@ -16,8 +16,8 @@
 // alone is enough; the `import goost.asio;` line is what says which part of
 // goost is wanted and keeps the intent visible.
 //
-// See asio.goose for the library overview and README.md / docs/ for the
-// design and the benchmark results.
+// See asio.goose for the library overview, README.md for the repository and
+// libs/<lib>/doc/ for the design and the benchmark results.
 
 namespace asio;
 import asio;
