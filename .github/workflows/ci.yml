@@ -22,12 +22,13 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The Goose compiler this repository is tested against. Pinned by branch, so
-  # an upstream regression shows up here within a day; the resolved commit is
-  # printed by the "Record the compiler commit" step, which is what to quote in
-  # a bug report. Change it in this one place.
+  # The Goose compiler this repository is tested against. Deliberately not
+  # pinned to a branch or tag: the checkout follows whatever the upstream
+  # default branch is (master today), so a rename there cannot break the build.
+  # Reproducibility comes from the "Record the compiler commit" step, which
+  # prints the exact commit that ran — that is the thing to quote in a bug
+  # report, and pinning is one `ref:` away when pinning is what you want.
   GOOSE_REPOSITORY: aardappel/goose
-  GOOSE_REF: main
 
 jobs:
   test:
@@ -46,7 +47,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ env.GOOSE_REPOSITORY }}
-          ref: ${{ env.GOOSE_REF }}
           path: .goose-src
 
       - name: Record the compiler commit
@@ -93,7 +93,6 @@ jobs:
         run: pip install -r requirements-docs.txt
 
       # --strict turns a broken internal link, a missing nav entry or a page
-      # nothing links to into a build failure. A documentation site that only
-      # warns is a documentation site with dead links.
+      # nothing links to into a build failure, not a warning nobody reads.
       - name: Build the site
         run: properdocs build --strict
