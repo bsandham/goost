@@ -1,5 +1,5 @@
 // The batch contract, asserted rather than described: every claim in
-// libs/pool/doc/batch.md that can be checked here is.
+// docs/explanation/pool-batch.md that can be checked here is.
 //
 // A pool's ordinary operation is free-then-take, two calls and two freelist
 // touches per element. replace_batch does one pass and touches no freelist.

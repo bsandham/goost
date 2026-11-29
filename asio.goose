@@ -19,7 +19,7 @@
 // namespace `asio`, so the call sites are the same either way. This file and
 // its siblings in the package root are only the importable front: the code
 // is in libs/asio/, the tests in libs/asio/test/, the design and the numbers
-// in libs/asio/doc/.
+// in docs/explanation/.
 //
 // The differences from Boost.Asio are deliberate and all follow from Goose
 // having no heap, no closures and no shared mutable memory:

@@ -26,7 +26,7 @@ pool::replace_batch(cache, handles[..], start, stride, n, fresh[..]);
 | `libs/pool/test/test_pool.goose` | the contract, asserted: permutation, payloads, no growth, equivalence to the scalar loop |
 | `libs/pool/example/cache.goose` | a fixed-size record cache refreshed in batches |
 | `libs/pool/bench/batch.{goose,py}` | scalar free/take against the batch call, ns per replacement, with an interval |
-| `libs/pool/doc/batch.md` | the contract, the numbers, and what is **not** claimed |
+| `docs/explanation/pool-batch.md` | the contract, the numbers, and what is **not** claimed |
 
 The design note, the measurements against Boost, and the limits are in
 [`docs/explanation/pool-batch.md`](../../docs/explanation/pool-batch.md). The API is

@@ -7,6 +7,6 @@
 // pass, with no free and no allocation at all.
 //
 // The implementation lives in libs/pool/batch.goose; the measurements, the
-// contract and what is *not* claimed are in libs/pool/doc/batch.md.
+// contract and what is *not* claimed are in docs/explanation/pool-batch.md.
 namespace pool;
 import .libs.pool.batch;

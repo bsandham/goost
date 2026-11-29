@@ -8,3 +8,7 @@ libs/*/bench/build/
 
 # the documentation site build output (properdocs.yml)
 site/
+
+# a Goose compiler clone parked inside the package breaks the build (see
+# docs/tutorials/getting-started.md) and must never be committed
+.goose-src/

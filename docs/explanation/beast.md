@@ -221,7 +221,7 @@ reimplementing this layer.
 Some of the numbers cut the other way: the goost-ws p99 (77 µs) is worse than
 Beast's (55 µs) in this run, and the close/ping paths are less exercised. The
 absolute figures move by up to 2× between sessions on this host, as
-`libs/asio/doc/benchmarks.md` describes; compare within a table.
+`docs/explanation/asio-benchmarks.md` describes; compare within a table.
 
 ## Reproducing
 
