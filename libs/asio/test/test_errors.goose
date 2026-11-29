@@ -58,8 +58,12 @@ fn main() {
     asio::close(acc);
 
     // --- connecting to a port nobody listens on is refused ----------------
+    // A host that drops the SYN instead of resetting it reports ETIMEDOUT
+    // rather than ECONNREFUSED; both mean "nothing is listening". The async
+    // form below accepts the same pair.
     var dead = asio::Socket { .. };
-    assert(asio::connect(dead, asio::make_endpoint(0x7f000001, 1)) == asio::Err.Refused);
+    let dead_err = asio::connect(dead, asio::make_endpoint(0x7f000001, 1));
+    assert(dead_err == asio::Err.Refused || dead_err == asio::Err.TimedOut);
     assert(!asio::is_open(dead));
 
     // --- the async form reports the same error ---------------------------
