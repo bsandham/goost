@@ -58,21 +58,30 @@ fn main() {
     asio::close(acc);
 
     // --- connecting to a port nobody listens on is refused ----------------
-    // A host that drops the SYN instead of resetting it reports ETIMEDOUT
-    // rather than ECONNREFUSED; both mean "nothing is listening". The async
-    // form below accepts the same pair.
+    // A well-known port is not a dependable way to say "nobody is there": a
+    // firewall that drops the SYN turns this into a full TCP timeout, so the
+    // test would pass here only after minutes of blocking (it took 4m29s on
+    // one such host) and would assert nothing precise. Take a port the kernel
+    // just handed out instead, close the acceptor holding it, and connect
+    // there: that port is certainly free, and loopback to a free port is
+    // refused at once on every platform.
+    var spare = asio::Acceptor { .. };
+    assert(asio::listen(spare, asio::make_endpoint(0x7f000001, 0), 1) == asio::Err.Ok);
+    let dead_ep, have_dead = asio::local_endpoint(spare);
+    assert(have_dead);
+    asio::close(spare);
+
     var dead = asio::Socket { .. };
-    let dead_err = asio::connect(dead, asio::make_endpoint(0x7f000001, 1));
-    assert(dead_err == asio::Err.Refused || dead_err == asio::Err.TimedOut);
+    assert(asio::connect(dead, dead_ep) == asio::Err.Refused);
     assert(!asio::is_open(dead));
 
     // --- the async form reports the same error ---------------------------
     var dead2 = asio::Socket { .. };
-    assert(asio::connect_async(ctx, dead2, asio::make_endpoint(0x7f000001, 1), 3) == asio::Err.Ok);
+    assert(asio::connect_async(ctx, dead2, dead_ep, 3) == asio::Err.Ok);
     var refused = false;
     ctx.run() { ev =>
         assert(ev.op == asio::Op.Connect);
-        refused = ev.err == asio::Err.Refused || ev.err == asio::Err.TimedOut;
+        refused = ev.err == asio::Err.Refused;
         asio::close(ctx, dead2);
     };
     assert(refused);
