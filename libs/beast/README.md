@@ -32,7 +32,10 @@ session read into — which is where the HTTP numbers against Boost.Beast come
 from. The Beast-to-goost mapping, what is not implemented (TLS, HTTP/2,
 `permessage-deflate`, message reassembly), the benchmark against Boost.Beast
 and the micro-benchmark of the parser, frame codec and writer are in
-[`doc/beast.md`](doc/beast.md). Run it with `bench/micro.py`.
+[`docs/explanation/beast.md`](../../docs/explanation/beast.md). Run it with `bench/micro.py`.
+
+The API — parsing, the field spans, the writers, the WebSocket handshake and
+frame codec — is [`docs/reference/beast.md`](../../docs/reference/beast.md).
 
 Run it: `goose build libs/beast/example/http_server.goose`, then
 `libs/beast/example/http_server 8080`, or

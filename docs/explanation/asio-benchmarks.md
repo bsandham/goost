@@ -51,7 +51,7 @@ python3 libs/asio/bench/idle_rss.py --conns 1000
 
 The userspace half of the same work — parsing, framing, the session buffer —
 is measured separately, in nanoseconds per call, by
-[`libs/beast/bench/micro.py`](../../libs/beast/bench/micro.py) ([where the numbers come from](beast.md#micro-benchmark-the-userspace-half-where-end-to-end-cannot-look)):
+[`libs/beast/bench/micro.py`](https://github.com/bsandham/goost/blob/main/libs/beast/bench/micro.py) ([where the numbers come from](beast.md#micro-benchmark-the-userspace-half-where-end-to-end-cannot-look)):
 a change there is invisible in requests per second.
 
 ## Results

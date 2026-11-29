@@ -5,3 +5,6 @@ libs/*/test/*
 !libs/*/test/*.goose
 libs/*/bench/build/
 *.o
+
+# the documentation site build output (properdocs.yml)
+site/

@@ -27,10 +27,13 @@ ctx.run() { ev => ... };
 
 The shape of the design — tags instead of handlers, one context per thread,
 session slots instead of `shared_ptr`, one `EPOLL_CTL_MOD` per operation — is
-in [`doc/design.md`](doc/design.md), together with what is missing. The
+in [`docs/explanation/asio-design.md`](../../docs/explanation/asio-design.md), together with what is missing. The
 measurements against Boost.Asio and a hand-written epoll server, including the
 memory-per-connection loss and where the remaining overhead is, are in
-[`doc/benchmarks.md`](doc/benchmarks.md).
+[`docs/explanation/asio-benchmarks.md`](../../docs/explanation/asio-benchmarks.md).
+
+The API — every type and function, with what it returns and what it does with
+errors — is [`docs/reference/asio.md`](../../docs/reference/asio.md).
 
 Run it: `goose build libs/asio/example/echo_server.goose`, then
 `libs/asio/example/echo_server 9100 1`.

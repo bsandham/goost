@@ -1,0 +1,4 @@
+# The documentation site's only dependencies. ProperDocs is a drop-in fork of
+# MkDocs; Material is the theme. `properdocs build --strict` is what CI runs.
+properdocs==1.6.7
+mkdocs-material==9.8.2

@@ -29,7 +29,8 @@ pool::replace_batch(cache, handles[..], start, stride, n, fresh[..]);
 | `libs/pool/doc/batch.md` | the contract, the numbers, and what is **not** claimed |
 
 The design note, the measurements against Boost, and the limits are in
-[`doc/batch.md`](doc/batch.md). Run it:
+[`docs/explanation/pool-batch.md`](../../docs/explanation/pool-batch.md). The API is
+[`docs/reference/pool.md`](../../docs/reference/pool.md). Run it:
 
 ```sh
 goose run libs/pool/example/cache.goose
