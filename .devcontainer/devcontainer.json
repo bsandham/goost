@@ -1,0 +1,10 @@
+{
+  "name": "Goost",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "remoteUser": "vscode",
+  // Prove the checkout works before saying hello: both guards are what CI runs,
+  // so a fresh container either passes them or tells you why not.
+  "postCreateCommand": "./test/run.sh && ./test/modules.sh"
+}
