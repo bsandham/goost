@@ -40,18 +40,19 @@ jobs:
       - name: Check out Goost
         uses: actions/checkout@v4
 
-      # `path` keeps the compiler checkout inside the workspace, so the cache
-      # below can reach it. The dot prefix keeps it out of the `*.goose` globs
-      # in test/modules.sh.
+      # The compiler is cloned OUTSIDE the workspace on purpose. A Goose
+      # checkout inside the package directory is scanned as part of the
+      # package: its stdlib's extern fns (zlib.Version, …) end up in goost's
+      # generated symbol table, which then does not compile. `path:` on
+      # actions/checkout would put it at .goose-src inside the repo and break
+      # the build exactly that way.
       - name: Check out the Goose compiler
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.GOOSE_REPOSITORY }}
-          path: .goose-src
+        run: git clone --depth 1 "https://github.com/$GOOSE_REPOSITORY" "$RUNNER_TEMP/goose-src"
 
       - name: Record the compiler commit
         id: goose
-        run: echo "sha=$(git -C .goose-src rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+        working-directory: ${{ runner.temp }}/goose-src
+        run: echo "sha=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         with:
@@ -61,21 +62,21 @@ jobs:
       # everything else is an incremental no-op.
       - uses: actions/cache@v4
         with:
-          path: .goose-src/build
+          path: ${{ runner.temp }}/goose-src/build
           key: goose-${{ runner.os }}-${{ steps.goose.outputs.sha }}
 
       # No -DGOOSE_BUILTIN_LIBS: the gfx and physics packages are not used here
       # and drag in SDL, Vulkan and a dozen system headers.
       - name: Build the Goose compiler
         run: |
-          cmake -S .goose-src -B .goose-src/build -DCMAKE_BUILD_TYPE=Release
-          cmake --build .goose-src/build --config Release -j"$(nproc)"
+          cmake -S "$RUNNER_TEMP/goose-src" -B "$RUNNER_TEMP/goose-src/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/goose-src/build" --config Release -j"$(nproc)"
 
       - name: Test every library
-        run: ./test/run.sh "$PWD/.goose-src/build/goose"
+        run: ./test/run.sh "$RUNNER_TEMP/goose-src/build/goose"
 
       - name: Build every module front and every example
-        run: ./test/modules.sh "$PWD/.goose-src/build/goose"
+        run: ./test/modules.sh "$RUNNER_TEMP/goose-src/build/goose"
 
   docs:
     name: docs

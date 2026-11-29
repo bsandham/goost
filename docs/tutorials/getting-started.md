@@ -22,6 +22,13 @@ This needs CMake 3.27+, a C++20 compiler (clang, gcc or MSVC) and Python. It
 does **not** need `-DGOOSE_BUILTIN_LIBS=all`: that pulls in the gfx and physics
 packages and their system dependencies, and Goost uses neither.
 
+Keep that clone **outside** the Goost directory. A Goose checkout sitting inside
+a Goose package is scanned as part of the package, so its standard library's
+extern functions end up in Goost's generated symbol table and the C build fails
+with `void zlib.Version(void);` and similar. It is the one non-obvious way to
+break this repository, and it looks like a compiler bug until you move the
+directory.
+
 If you would rather not build anything, the
 [dev container](https://github.com/bsandham/goost/tree/main/.devcontainer) does
 all of the above on open.
