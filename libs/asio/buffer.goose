@@ -26,11 +26,13 @@ fn view(b: FlatBuffer&) -> const u8[:] {
     return b.data[b.rd..b.data.len];
 }
 
-// Move the unread bytes to the front and forget the consumed prefix.
+// Move the unread bytes to the front and forget the consumed prefix. Source
+// and destination overlap and the destination starts first, so one ordered
+// slice move is correct and replaces the byte loop.
 fn compact(b: FlatBuffer&) {
     guard b.rd > 0 else { return; }
     let n = b.data.len - b.rd;
-    for i in n { b.data[i] = b.data[b.rd + i]; }
+    b.data[..n].move_from(b.data[b.rd..b.rd + n]);
     b.data.resize(n, 0);
     b.rd = 0;
 }

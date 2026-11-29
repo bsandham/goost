@@ -159,13 +159,36 @@ fn write_frame_head(out: u8[>..]&, opcode: u8, fin: bool, len: i64, mask: u32, m
     }
 }
 
+fn mask_byte(m0: u8, m1: u8, m2: u8, m3: u8, phase: i64) -> u8 {
+    if phase == 0 { return m0; }
+    if phase == 1 { return m1; }
+    if phase == 2 { return m2; }
+    return m3;
+}
+
 // XOR the payload with its mask, in place. `at` is the payload's position in
-// the frame, so a payload decoded in pieces keeps the mask in phase.
+// the frame, so a payload decoded in pieces keeps the mask in phase. The four
+// mask bytes are unpacked once and the body runs four bytes per iteration:
+// with a shift per byte, a 64-byte frame paid 64 variable shifts.
 fn unmask(data: u8[:], mask: u32, at: i64) {
+    let m0 = (mask & 0xff) as u8;
+    let m1 = ((mask >> 8) & 0xff) as u8;
+    let m2 = ((mask >> 16) & 0xff) as u8;
+    let m3 = ((mask >> 24) & 0xff) as u8;
     var i: i64 = 0;
+    while i < data.len && ((at + i) & 3) != 0 {
+        data[i] = data[i] ^ mask_byte(m0, m1, m2, m3, (at + i) & 3);
+        i += 1;
+    }
+    while i + 4 <= data.len {
+        data[i] = data[i] ^ m0;
+        data[i + 1] = data[i + 1] ^ m1;
+        data[i + 2] = data[i + 2] ^ m2;
+        data[i + 3] = data[i + 3] ^ m3;
+        i += 4;
+    }
     while i < data.len {
-        let key = ((mask >> (((at + i) & 3) * 8)) & 0xff) as u8;
-        data[i] = data[i] ^ key;
+        data[i] = data[i] ^ mask_byte(m0, m1, m2, m3, (at + i) & 3);
         i += 1;
     }
 }

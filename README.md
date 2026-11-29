@@ -95,6 +95,7 @@ goose run   libs/beast/example/ws_echo.goose
 
 python3 libs/asio/bench/run.py --reps 3        # vs Boost.Asio
 python3 libs/beast/bench/run_beast.py --reps 3 # vs Boost.Beast
+python3 libs/beast/bench/micro.py --processes 9  # ns/call for the hot paths
 ```
 
 Test programs are root files: they import the package with a path relative to

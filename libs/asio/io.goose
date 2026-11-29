@@ -415,19 +415,20 @@ fn cancel_timer(c: Context&, t: Timer) {
     }
 }
 
-// Milliseconds until the earliest live timer, -1 when there is none.
-fn next_timeout_ms(c: Context&) -> i32 {
+// Milliseconds until the earliest live timer, -1 when there is none. `now` is
+// the iteration's clock reading, so the loop calls the clock once.
+fn next_timeout_ms(c: Context&, now: i64) -> i32 {
     if c.timers.len == 0 { return -1; }
-    let d = c.timers[0].deadline - now_ns();
+    let d = c.timers[0].deadline - now;
     if d <= 0 { return 0; }
     let ms = (d + 999999) / 1000000;
     if ms > 2147483647 { return 2147483647; }   // epoll_wait takes an int
     return ms as i32;
 }
 
-fn pop_due_timer(c: Context&) -> bool {
+fn pop_due_timer(c: Context&, now: i64) -> bool {
     guard c.timers.len > 0 else { return false; }
-    if c.timers[0].deadline > now_ns() { return false; }
+    if c.timers[0].deadline > now { return false; }
     let e = c.timers[0];
     let last = c.timers.pop();
     if c.timers.len > 0 {
@@ -468,13 +469,14 @@ fn on_readable(c: Context&, fd: i32) {
         }
         return;
     }
-    let buf = c.rds[i].buf;
-    let off = c.rds[i].off;
+    let op = c.rds[i];          // one read of the slot; the work below uses locals
+    let buf = op.buf;
+    let off = op.off;
     let n = recv(fd, buf[off], buf.len - off, 0);
     if n > 0 {
         let total = off + n;
-        if c.rds[i].all && total < buf.len {
-            c.rds[i].off = total;
+        if op.all && total < buf.len {
+            c.rds[i].off = total;   // store back only when more is expected
             return;
         }
         complete_read(c, fd, Event { op: Op.Read, tag: tag, fd: fd, n: total, err: Err.Ok });
@@ -492,8 +494,9 @@ fn on_readable(c: Context&, fd: i32) {
 fn on_writable(c: Context&, fd: i32) {
     let i = fd as i64;
     guard c.wrs[i].active else { return; }
-    let tag = c.wrs[i].tag;
-    if c.wrs[i].kind == KIND_CONNECT {
+    let op = c.wrs[i];          // one read of the slot: the send loop is over locals
+    let tag = op.tag;
+    if op.kind == KIND_CONNECT {
         var soerr: i32 = 0;
         var slen: u32 = 4;
         let rc = getsockopt(fd, SOL_SOCKET, SO_ERROR, soerr, slen);
@@ -501,25 +504,27 @@ fn on_writable(c: Context&, fd: i32) {
         complete_write(c, fd, Event { op: Op.Connect, tag: tag, fd: fd, n: 0, err: errno_to_err(e) });
         return;
     }
-    let data = c.wrs[i].buf;
-    let off = c.wrs[i].off;
+    let data = op.buf;
+    var off = op.off;
     loop {
         let n = send(fd, data[off], data.len - off, MSG_NOSIGNAL);
         if n > 0 {
-            let total = off + n;
-            if !c.wrs[i].all || total == data.len {
-                complete_write(c, fd, Event { op: Op.Write, tag: tag, fd: fd, n: total, err: Err.Ok });
+            off += n;
+            if !op.all || off == data.len {
+                complete_write(c, fd, Event { op: Op.Write, tag: tag, fd: fd, n: off, err: Err.Ok });
                 return;
             }
-            c.wrs[i].off = total;
             continue;
         }
-        if n == 0 && c.wrs[i].all {
+        if n == 0 && op.all {
             complete_write(c, fd, Event { op: Op.Write, tag: tag, fd: fd, n: off, err: Err.BrokenPipe });
             return;
         }
         let e = last_errno();
-        if e == EAGAIN || e == EINTR { return; }
+        if e == EAGAIN || e == EINTR {
+            c.wrs[i].off = off;     // the one place progress is stored back
+            return;
+        }
         complete_write(c, fd, Event { op: Op.Write, tag: tag, fd: fd, n: off, err: errno_to_err(e) });
         return;
     }
@@ -594,14 +599,15 @@ fn drive<F: fn(Event)>(c: Context&, max: i64, wait: bool) -> i64 {
         drop_posts(c);
 
         // 2. due timers
-        loop { guard pop_due_timer(c) else { break; } }
+        let now = now_ns();
+        loop { guard pop_due_timer(c, now) else { break; } }
         if c.post_head < c.posts.len { continue; }
 
         // 3. nothing left to do
         if !has_work(c) { return handled; }
 
         // 4. wait for readiness
-        let timeout = if wait { next_timeout_ms(c) } else { 0 };
+        let timeout = if wait { next_timeout_ms(c, now) } else { 0 };
         let n = epoll_wait(c.epfd, c.evbuf[0], EVBUF as i32, timeout);
         if n < 0 {
             let e = last_errno();

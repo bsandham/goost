@@ -277,13 +277,15 @@ fn complete(head: Request, have: i64) -> bool {
 
 // Parse a request head. `res` says whether it is complete; on NeedMore the
 // caller reads more bytes and tries again with the longer buffer.
+//
+// One pass: the head is walked as field lines and the blank line that ends it
+// supplies head_len, so the buffer is scanned once per attempt instead of once
+// for the end of the head and again per line.
 fn parse_request_head(buf: const u8[:]) -> Request, Parse {
-    let head_end = find_head_end(buf);
-    if head_end < 0 { return Request { .. }, Parse.NeedMore; }
     var req = Request { .. };
     // Request line: METHOD SP target SP version.
     let eol = crlf_at(buf, 0);
-    if eol < 0 || eol + 2 > head_end { return Request { .. }, Parse.Bad; }
+    if eol < 0 { return Request { .. }, Parse.NeedMore; }
     let sp1 = find_byte(buf[..eol], 0, ' ');
     if sp1 <= 0 { return Request { .. }, Parse.Bad; }
     let sp2 = find_byte(buf[..eol], sp1 + 1, ' ');
@@ -296,18 +298,17 @@ fn parse_request_head(buf: const u8[:]) -> Request, Parse {
     req.method_len = sp1;
     req.target_at = sp1 + 1;
     req.target_len = sp2 - sp1 - 1;
-    req.head_len = head_end;
     req.body_len = -1;
     req.keep_alive = ver >= 1;
     var conn_close = false;
     var conn_keep = false;
     var chunked = false;
-    // Fields.
+    // Fields, until the blank line.
     var at = eol + 2;
-    while at < head_end - 2 {
+    loop {
         let fe = crlf_at(buf, at);
-        if fe < 0 || fe > head_end - 2 { return Request { .. }, Parse.Bad; }
-        if fe == at { break; }
+        if fe < 0 { return Request { .. }, Parse.NeedMore; }
+        if fe == at { req.head_len = fe + 2; break; }
         let colon = find_byte_upto(buf, at, fe, ':');
         if colon <= at { return Request { .. }, Parse.Bad; }
         let name_at = at;
@@ -340,11 +341,9 @@ fn parse_request_head(buf: const u8[:]) -> Request, Parse {
 }
 
 fn parse_response_head(buf: const u8[:]) -> ResponseHead, Parse {
-    let head_end = find_head_end(buf);
-    if head_end < 0 { return ResponseHead { .. }, Parse.NeedMore; }
     var res = ResponseHead { .. };
     let eol = crlf_at(buf, 0);
-    if eol < 0 || eol + 2 > head_end { return ResponseHead { .. }, Parse.Bad; }
+    if eol < 0 { return ResponseHead { .. }, Parse.NeedMore; }
     let sp1 = find_byte(buf[..eol], 0, ' ');
     if sp1 <= 0 { return ResponseHead { .. }, Parse.Bad; }
     let ver, vok = parse_version(buf[..sp1]);
@@ -354,17 +353,16 @@ fn parse_response_head(buf: const u8[:]) -> ResponseHead, Parse {
     let code, cok = parse_i64(buf[sp1 + 1..sp1 + 4]);
     if !cok || code < 100 || code > 599 { return ResponseHead { .. }, Parse.Bad; }
     res.status = code as u16;
-    res.head_len = head_end;
     res.body_len = -1;
     res.keep_alive = ver >= 1;
     var conn_close = false;
     var conn_keep = false;
     var chunked = false;
     var at = eol + 2;
-    while at < head_end - 2 {
+    loop {
         let fe = crlf_at(buf, at);
-        if fe < 0 || fe > head_end - 2 { return ResponseHead { .. }, Parse.Bad; }
-        if fe == at { break; }
+        if fe < 0 { return ResponseHead { .. }, Parse.NeedMore; }
+        if fe == at { res.head_len = fe + 2; break; }
         let colon = find_byte_upto(buf, at, fe, ':');
         if colon <= at { return ResponseHead { .. }, Parse.Bad; }
         let name_at = at;

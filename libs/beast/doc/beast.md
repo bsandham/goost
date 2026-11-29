@@ -138,6 +138,54 @@ by 2–3 µs there in both protocols.
 | server CPU per request | 12.3 µs | 17.6 µs | 12.1 µs | 15.2 µs |
 | ... per frame, 8 deep | — | — | 1.7 µs | 14.5 µs |
 
+## Micro-benchmark: the userspace half, where end-to-end cannot look
+
+The servers above are at the syscall floor — a raw epoll server and goost
+differ by under 1% — so a change inside the parser, the frame codec or the
+writer is invisible in requests per second. `bench/micro.goose` measures those
+functions directly, and `bench/micro.py` runs many processes and bootstraps them
+with the estimator the pool round uses (a process reports its best timed pass;
+the mode's figure is the median of the per-process values; the interval
+resamples the processes).
+
+Two builds, nine processes, 20 000 operations each, same machine:
+
+| mode | before ns/call | after ns/call | ratio | 95% interval | verdict |
+|---|---:|---:|---:|---|---|
+| `parse` — a 124-byte request head, 6 fields | 241.5 | 187.1 | 0.775 | [0.756, 0.784] | **22.5% faster** |
+| `frame` — WS frame head + masked 64-byte payload | 32.6 | 11.8 | 0.363 | [0.357, 0.463] | **2.75x faster** |
+| `put` — status + 3 fields + body into 1 KiB | 58.4 | 59.0 | 1.009 | [0.990, 1.020] | not resolved |
+| `compact` — consume, find, compact, refill | 37.4 | 34.8 | 0.929 | [0.910, 0.965] | **7% faster** |
+
+"Before" is the same source without the three changes below; "after" is this
+tree. What produced them:
+
+* **The head is parsed in one pass.** `parse_request_head` used to call
+  `find_head_end` over the whole buffer and then walk the field lines again;
+  now the walk *is* the search and the blank line supplies `head_len`
+  (see `http.goose`).
+* **`unmask` runs four bytes per iteration.** It used to compute a variable
+  shift per byte; the four mask bytes are unpacked once and the body XORs four
+  positions per iteration, with single bytes only for the head and tail that
+  reach the mask phase.
+* **The copies are slice moves.** `FlatBuffer.compact` and the chunked payload
+  copy use `move_from` instead of byte loops. `put` is also written as a move
+  now, and that one is *not* faster — the byte loop was already vectorised — so
+  it is recorded here as unresolved rather than as a win.
+
+Not measured here: the reactor's per-event work (`on_readable`, `on_writable`,
+`dispatch_ready` in `io.goose`). Those hoist the operation out of the per-fd
+array into locals with a single write-back, but the only harness that exercises
+them is the end-to-end one, which cannot resolve it. That is the next thing this
+bench file should grow.
+
+Reproduce:
+
+```sh
+python3 libs/beast/bench/micro.py --processes 9 --ops 20000
+python3 libs/beast/bench/micro.py --bin /tmp/old --bin /tmp/new --processes 9
+```
+
 ## Why Goost wins here, and where the win is not fair
 
 The HTTP win is small enough to explain and large enough to matter (+40 %).

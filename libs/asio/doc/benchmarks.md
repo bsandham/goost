@@ -49,6 +49,11 @@ python3 libs/asio/bench/run.py --reps 3 --seconds 4
 python3 libs/asio/bench/idle_rss.py --conns 1000
 ```
 
+The userspace half of the same work — parsing, framing, the session buffer —
+is measured separately, in nanoseconds per call, by
+[`libs/beast/bench/micro.py`](../../beast/doc/beast.md#micro-benchmark-the-userspace-half-where-end-to-end-cannot-look):
+a change there is invisible in requests per second.
+
 ## Results
 
 | server | ping-pong rps | 1-conn rps | p50 µs | p99 µs | stream MiB/s | conns/s | server CPU s (ping-pong) | peak RSS kB |
@@ -114,6 +119,15 @@ server with a 4 KiB buffer measured 4,169 B/connection, i.e. ~100 bytes of
 slot-table state above the declared buffer. Under real traffic that fills the
 buffer, the two converge; the gap is the *eager* cost, not overhead per
 connection. Size buffers to the protocol and it disappears.
+
+Where the eager cost comes from, measured: a struct field `b: u8[32768]` and
+`b: u8[..32768] = []` cost the same — 33,536 kB of resident memory for 1,000
+empty sessions either way. A limited array keeps its capacity **inline**, so an
+empty one is not smaller than a full one; the traffic is the session table's
+growth over the struct, not the initialisation of its elements. Goose has no
+uninitialised storage to hand out ([reference §5](../../../../goose/docs/reference.md):
+"Growth always supplies element values"), so the declared capacity is the only
+lever — which is why the 4 KiB server above, not a lazy allocation, is the fix.
 
 Base RSS also shows the fixed costs: the Goost server starts at 1.8 MiB (Goose
 runtime + one arena), Asio at 3.4 MiB (libstdc++ + Asio templates), and the
