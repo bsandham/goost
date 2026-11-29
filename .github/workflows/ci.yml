@@ -1,0 +1,99 @@
+# Builds the Goose compiler from source, then runs the two guards that matter:
+# every library's tests, and every public module front plus every example.
+#
+# The compiler is built rather than downloaded because there is no portable
+# release binary to download, and because a Goost test failing on a new Goose
+# compiler is information — it should be this repository's red build, not a
+# surprise for whoever tries the examples next.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: nothing here writes to the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the running job's answer stale.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Goose compiler this repository is tested against. Pinned by branch, so
+  # an upstream regression shows up here within a day; the resolved commit is
+  # printed by the "Record the compiler commit" step, which is what to quote in
+  # a bug report. Change it in this one place.
+  GOOSE_REPOSITORY: aardappel/goose
+  GOOSE_REF: main
+
+jobs:
+  test:
+    name: tests + module fronts
+    runs-on: ubuntu-24.04
+    # A cold Goose build is most of this; the cache makes later runs minutes.
+    timeout-minutes: 45
+    steps:
+      - name: Check out Goost
+        uses: actions/checkout@v4
+
+      # `path` keeps the compiler checkout inside the workspace, so the cache
+      # below can reach it. The dot prefix keeps it out of the `*.goose` globs
+      # in test/modules.sh.
+      - name: Check out the Goose compiler
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.GOOSE_REPOSITORY }}
+          ref: ${{ env.GOOSE_REF }}
+          path: .goose-src
+
+      - name: Record the compiler commit
+        id: goose
+        run: echo "sha=$(git -C .goose-src rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      # Keyed on the compiler commit, so a Goose update is a fresh build and
+      # everything else is an incremental no-op.
+      - uses: actions/cache@v4
+        with:
+          path: .goose-src/build
+          key: goose-${{ runner.os }}-${{ steps.goose.outputs.sha }}
+
+      # No -DGOOSE_BUILTIN_LIBS: the gfx and physics packages are not used here
+      # and drag in SDL, Vulkan and a dozen system headers.
+      - name: Build the Goose compiler
+        run: |
+          cmake -S .goose-src -B .goose-src/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build .goose-src/build --config Release -j"$(nproc)"
+
+      - name: Test every library
+        run: ./test/run.sh "$PWD/.goose-src/build/goose"
+
+      - name: Build every module front and every example
+        run: ./test/modules.sh "$PWD/.goose-src/build/goose"
+
+  docs:
+    name: docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Material for MkDocs needs 3.11 or newer.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the docs toolchain
+        run: pip install -r requirements-docs.txt
+
+      # --strict turns a broken internal link, a missing nav entry or a page
+      # nothing links to into a build failure. A documentation site that only
+      # warns is a documentation site with dead links.
+      - name: Build the site
+        run: properdocs build --strict
