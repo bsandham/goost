@@ -7,8 +7,8 @@ with no heap, no garbage collector and no lifetime annotations.
 The repository is laid out the way Boost lays out its repositories: one
 package, a `libs/` directory holding one subtree per library, and each library
 owning its sources, its tests, its examples, its benchmarks and its
-documentation. The Goose package is `goost`; the two libraries it provides are
-the modules `asio` and `beast`.
+documentation. The Goose package is `goost`; the three libraries it provides are
+the modules `asio`, `beast` and `pool`.
 
 ```goose
 import goost from "../goost";     // or "github.com/bsandham/goost@main"
@@ -25,10 +25,11 @@ let req, res = beast::parse_request_head(buf[..used]);
 |---|---|---|---|
 | `asio` | `import goost.asio;` | reactor, timers, sockets, acceptors, buffers; benchmarks vs Boost.Asio | [`libs/asio/doc/`](libs/asio/doc/) |
 | `beast` | `import goost.beast;` | HTTP/1.1 heads and parsing, chunked, WebSocket handshake and frames; benchmarks vs Boost.Beast | [`libs/beast/doc/`](libs/beast/doc/) |
+| `pool` | `import goost.pool;` | batch replacement over the standard library's `slot_pool`; measured against four Boost 1.92 pools | [`libs/pool/doc/`](libs/pool/doc/) |
 
-Both are works in progress: the API is small and covered by tests, but TLS,
-HTTP/2, `permessage-deflate`, `io_uring` and a portable reactor are not there
-yet. See "What is missing" below.
+All three are works in progress; the APIs are small and covered by tests, but
+TLS, HTTP/2, `permessage-deflate`, `io_uring` and a portable reactor are not
+there yet. See "What is missing" below.
 
 ## Layout
 
@@ -43,6 +44,7 @@ goost/
   beast.goose          the `beast` module a program imports
   io.goose net.goose buffer.goose common.goose     asio's parts, each importable alone
   http.goose websocket.goose sha1.goose            beast's parts, each importable alone
+  pool.goose                                       pool's front (one file)
   libs/
     README.md          how the libs/ trees are organised
     asio/
@@ -56,6 +58,10 @@ goost/
     beast/
       README.md
       sha1.goose http.goose websocket.goose
+      test/ example/ bench/ doc/
+    pool/
+      README.md
+      batch.goose
       test/ example/ bench/ doc/
   test/run.sh          runs every test of every library
 ```

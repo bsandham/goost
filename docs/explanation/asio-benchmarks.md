@@ -51,7 +51,7 @@ python3 libs/asio/bench/idle_rss.py --conns 1000
 
 The userspace half of the same work — parsing, framing, the session buffer —
 is measured separately, in nanoseconds per call, by
-[`libs/beast/bench/micro.py`](../../beast/doc/beast.md#micro-benchmark-the-userspace-half-where-end-to-end-cannot-look):
+[`libs/beast/bench/micro.py`](../../libs/beast/bench/micro.py) ([where the numbers come from](beast.md#micro-benchmark-the-userspace-half-where-end-to-end-cannot-look)):
 a change there is invisible in requests per second.
 
 ## Results
@@ -125,7 +125,7 @@ Where the eager cost comes from, measured: a struct field `b: u8[32768]` and
 empty sessions either way. A limited array keeps its capacity **inline**, so an
 empty one is not smaller than a full one; the traffic is the session table's
 growth over the struct, not the initialisation of its elements. Goose has no
-uninitialised storage to hand out ([reference §5](../../../../goose/docs/reference.md):
+uninitialised storage to hand out ([Goose reference §5](https://github.com/aardappel/goose/blob/main/docs/reference.md):
 "Growth always supplies element values"), so the declared capacity is the only
 lever — which is why the 4 KiB server above, not a lazy allocation, is the fix.
 
