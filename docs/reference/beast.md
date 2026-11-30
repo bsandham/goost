@@ -29,12 +29,44 @@ parsed from.
 ## `Parse`
 
 ```goose
-enum Parse { Ok, NeedMore, Bad }
+enum Parse { Ok, NeedMore, Bad, BadFraming, HeaderTooLarge }
 ```
 
 `Ok` — a whole head was parsed. `NeedMore` — what you have so far is a prefix of
 a valid head; read more and call again with the same buffer. `Bad` — it can
-never become valid; answer 400 and close.
+never become valid; answer 400 and close. `BadFraming` — ambiguous, invalid or
+unsupported message framing; answer 400 and close, recording the returned
+head's `framing_error`. `HeaderTooLarge` — a start line or field line exceeds
+`MAX_HEADER_LINE` bytes, excluding CRLF; answer 431 and close.
+
+Only use a parsed head when the result is `Ok`; on `BadFraming`, only its
+`framing_error` is meaningful. After handling `NeedMore`, reject every result
+other than `Ok` and close without serving pipelined bytes.
+
+### Framing policy
+
+Both parsers reject combined `Content-Length` and `Transfer-Encoding`, all
+duplicate lengths (including identical values), and comma-separated lengths.
+Lengths must be decimal digits within `0x7fffffffffffff`. Only one `chunked`
+transfer encoding is supported, case-insensitive with surrounding spaces and
+tabs allowed; lists, parameters, repeated fields and HTTP/1.0 transfer encodings
+are rejected. Field names must be HTTP tokens; whitespace before the colon,
+folded lines and control bytes in values (except tabs) are rejected.
+
+`FramingError` records the reason without allocating:
+
+| value | meaning |
+|---|---|
+| `None` | no framing error |
+| `LengthAndTransferEncoding` | both framing headers occurred |
+| `DuplicateLength` | a repeated `Content-Length`, identical or conflicting |
+| `InvalidLength` | an empty, non-decimal, comma-separated or excessive length |
+| `UnsupportedTransferEncoding` | anything except a single `chunked` value in HTTP/1.1 or later minor revisions |
+| `DuplicateTransferEncoding` | a repeated `Transfer-Encoding` |
+
+`framing_error_text(error) -> const u8[:]` returns a static diagnostic string
+for logging, or an empty span for `None`. The first framing error is reported.
+Both examples log the reason and return 400 with `Connection: close`.
 
 ## `Method`
 
@@ -54,6 +86,7 @@ with `method_text(req, buf)`.
 | `head_len` | bytes up to and including the blank line |
 | `body_len` | `Content-Length`; `-1` when there is none, `-2` when the body is chunked |
 | `keep_alive: bool` | from the version and the `Connection` header |
+| `framing_error: FramingError` | `None` on success; the reason when parsing returns `BadFraming` |
 
 `FieldSpan` is `{ name_at, name_len, value_at, value_len }` — offsets into the
 same buffer.
@@ -75,7 +108,12 @@ same buffer.
 | `complete(head, have) -> bool` | whether `have` bytes are a whole message |
 
 A `ResponseHead` has `status: u16`, `minor`, `nfields`, `fields`, `head_len`,
-`body_len`, `keep_alive`.
+`body_len`, `keep_alive`, `framing_error`.
+
+The shared head-parsing helpers are `head_line_end(buf, from) -> i64, Parse`
+(bounded CRLF scan), `valid_field(name, value) -> bool` (field syntax), and
+`parse_framing(body_len&, minor, name, value) -> FramingError` (one field's
+framing policy). Applications normally call the head parsers instead.
 
 ## Chunked bodies
 
@@ -171,8 +209,11 @@ is not offered for anything security-sensitive.
 
 ## Limits
 
-Three limits are policy, not accidents, and `Parse.Bad` is how they are
-enforced: **24 fields per head** (`MAX_FIELDS`), bodies bounded by the session
-buffer, and no `permessage-deflate`. Fragmented messages are not reassembled —
+Head parsing allows **24 fields per head** (`MAX_FIELDS`); more is `Parse.Bad`.
+Each start line and field line is bounded by **8192 bytes**, excluding CRLF
+(`MAX_HEADER_LINE`), including incomplete input; more is `Parse.HeaderTooLarge`.
+The examples' 4096-byte session buffers can reject heads sooner with 431.
+Bodies are bounded by the session buffers. There is no
+`permessage-deflate`. Fragmented messages are not reassembled —
 a server that echoes frames reassembles at the peer instead. See
 [beast](../explanation/beast.md) for what that costs and why it was left out.

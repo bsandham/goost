@@ -18,14 +18,33 @@
 namespace beast;
 
 // How many fields a head may carry. Beast's fields container grows; this is
-// the fixed-size analogue, and a head with more fields is rejected (431).
+// the fixed-size analogue, and a head with more fields is rejected (Parse.Bad).
 let MAX_FIELDS: i64 = 24;
+// Maximum bytes in a start line or field line, excluding its CRLF. Enforced
+// before the head is complete, so an unterminated line cannot grow forever.
+let MAX_HEADER_LINE: i64 = 8192;
 
 enum Method { Get, Head, Post, Put, Delete, Options, Patch, Connect, Trace, Other }
 
 // Ok: a whole head was parsed. NeedMore: the bytes so far are a prefix of a
-// valid head. Bad: it cannot become one.
-enum Parse { Ok, NeedMore, Bad }
+// valid head. Bad: invalid syntax. BadFraming: ambiguous or unsupported body
+// framing, with the reason in the returned head's framing_error. HeaderTooLarge:
+// a line exceeds MAX_HEADER_LINE. Every error is fatal to the connection.
+enum Parse { Ok, NeedMore, Bad, BadFraming, HeaderTooLarge }
+
+enum FramingError {
+    None, LengthAndTransferEncoding, DuplicateLength, InvalidLength,
+    UnsupportedTransferEncoding, DuplicateTransferEncoding,
+}
+
+fn framing_error_text(error: FramingError) -> const u8[:] {
+    if error == FramingError.LengthAndTransferEncoding { return "both Content-Length and Transfer-Encoding"; }
+    if error == FramingError.DuplicateLength { return "duplicate Content-Length"; }
+    if error == FramingError.InvalidLength { return "invalid Content-Length"; }
+    if error == FramingError.UnsupportedTransferEncoding { return "unsupported Transfer-Encoding"; }
+    if error == FramingError.DuplicateTransferEncoding { return "duplicate Transfer-Encoding"; }
+    return "";
+}
 
 // Where a field's name and value are in the buffer the head came from.
 struct FieldSpan { name_at: i64, name_len: i64, value_at: i64, value_len: i64 }
@@ -42,6 +61,7 @@ struct Request {
     head_len: i64,              // bytes up to and including the blank line
     body_len: i64,              // Content-Length; -1 none, -2 chunked
     keep_alive: bool,
+    framing_error: FramingError = FramingError.None,
 }
 
 struct ResponseHead {
@@ -52,6 +72,7 @@ struct ResponseHead {
     head_len: i64,
     body_len: i64,
     keep_alive: bool,
+    framing_error: FramingError = FramingError.None,
 }
 
 // ---- small text helpers --------------------------------------------------
@@ -129,6 +150,59 @@ fn parse_i64(s: const u8[:]) -> i64, bool {
         if v > 0x7fffffffffffff { return 0, false; }
     }
     return v, true;
+}
+
+// Only heads use this bounded scan; body bytes after the blank line do not
+// count. A CR split from its LF is still a valid prefix, including at the limit.
+fn head_line_end(buf: const u8[:], from: i64) -> i64, Parse {
+    var i = from;
+    while i < buf.len && i - from <= MAX_HEADER_LINE {
+        if buf[i] == '\r' {
+            if i + 1 == buf.len { return -1, Parse.NeedMore; }
+            if buf[i + 1] == '\n' { return i, Parse.Ok; }
+            return -1, Parse.Bad;
+        }
+        if buf[i] == '\n' { return -1, Parse.Bad; }
+        i += 1;
+    }
+    if i - from > MAX_HEADER_LINE { return -1, Parse.HeaderTooLarge; }
+    return -1, Parse.NeedMore;
+}
+
+// RFC 9112 section 5.1: whitespace before ':' must not disguise a framing
+// field. Field names are tokens, and values cannot contain control bytes
+// except HTAB. obs-fold is rejected rather than unfolded.
+fn valid_field(name: const u8[:], value: const u8[:]) -> bool {
+    if name.len == 0 { return false; }
+    for ch in name {
+        let alpha = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+        let digit = ch >= '0' && ch <= '9';
+        if !alpha && !digit && find_byte("!#$%&'*+-.^_`|~", 0, ch) < 0 { return false; }
+    }
+    for ch in value {
+        if (ch < 32 && ch != '\t') || ch == 127 { return false; }
+    }
+    return true;
+}
+
+// Shared request/response framing policy. body_len also records which field
+// we have seen: -1 neither, -2 Transfer-Encoding, nonnegative Content-Length.
+// Strictly reject duplicate lengths, including identical and comma-joined
+// values. Only one, unparameterized chunked coding can be decoded here.
+fn parse_framing(body_len: i64&, minor: u8, name: const u8[:], value: const u8[:]) -> FramingError {
+    if eq_ci(name, "Content-Length") {
+        if body_len == -2 { return FramingError.LengthAndTransferEncoding; }
+        if body_len >= 0 { return FramingError.DuplicateLength; }
+        let length, ok = parse_i64(value);
+        if !ok { return FramingError.InvalidLength; }
+        body_len = length;
+    } else if eq_ci(name, "Transfer-Encoding") {
+        if body_len >= 0 { return FramingError.LengthAndTransferEncoding; }
+        if body_len == -2 { return FramingError.DuplicateTransferEncoding; }
+        if minor == 0 || !eq_ci(value, "chunked") { return FramingError.UnsupportedTransferEncoding; }
+        body_len = -2;
+    }
+    return FramingError.None;
 }
 
 // ---- heads ---------------------------------------------------------------
@@ -284,8 +358,8 @@ fn complete(head: Request, have: i64) -> bool {
 fn parse_request_head(buf: const u8[:]) -> Request, Parse {
     var req = Request { .. };
     // Request line: METHOD SP target SP version.
-    let eol = crlf_at(buf, 0);
-    if eol < 0 { return Request { .. }, Parse.NeedMore; }
+    let eol, line_result = head_line_end(buf, 0);
+    if line_result != Parse.Ok { return Request { .. }, line_result; }
     let sp1 = find_byte(buf[..eol], 0, ' ');
     if sp1 <= 0 { return Request { .. }, Parse.Bad; }
     let sp2 = find_byte(buf[..eol], sp1 + 1, ' ');
@@ -302,17 +376,17 @@ fn parse_request_head(buf: const u8[:]) -> Request, Parse {
     req.keep_alive = ver >= 1;
     var conn_close = false;
     var conn_keep = false;
-    var chunked = false;
     // Fields, until the blank line.
     var at = eol + 2;
     loop {
-        let fe = crlf_at(buf, at);
-        if fe < 0 { return Request { .. }, Parse.NeedMore; }
+        let fe, field_result = head_line_end(buf, at);
+        if field_result != Parse.Ok { return Request { .. }, field_result; }
         if fe == at { req.head_len = fe + 2; break; }
         let colon = find_byte_upto(buf, at, fe, ':');
         if colon <= at { return Request { .. }, Parse.Bad; }
         let name_at = at;
         let name_len = colon - at;
+        if !valid_field(buf[name_at..colon], buf[colon + 1..fe]) { return Request { .. }, Parse.Bad; }
         var value_at = colon + 1;
         while value_at < fe && (buf[value_at] == ' ' || buf[value_at] == '\t') { value_at += 1; }
         var value_end = fe;
@@ -322,19 +396,14 @@ fn parse_request_head(buf: const u8[:]) -> Request, Parse {
         }
         let fname = buf[name_at..name_at + name_len];
         let fval = buf[value_at..value_end];
-        if eq_ci(fname, "Content-Length") {
-            let cl, ok = parse_i64(fval);
-            if !ok { return Request { .. }, Parse.Bad; }
-            req.body_len = cl;
-        } else if eq_ci(fname, "Transfer-Encoding") {
-            if has_token(fval, "chunked") { chunked = true; }
-        } else if eq_ci(fname, "Connection") {
+        req.framing_error = parse_framing(req.body_len, ver, fname, fval);
+        if req.framing_error != FramingError.None { return req, Parse.BadFraming; }
+        if eq_ci(fname, "Connection") {
             conn_close = has_token(fval, "close");
             conn_keep = has_token(fval, "keep-alive");
         }
         at = fe + 2;
     }
-    if chunked { req.body_len = -2; }
     if conn_close { req.keep_alive = false; }
     else if conn_keep { req.keep_alive = true; }
     return req, Parse.Ok;
@@ -342,8 +411,8 @@ fn parse_request_head(buf: const u8[:]) -> Request, Parse {
 
 fn parse_response_head(buf: const u8[:]) -> ResponseHead, Parse {
     var res = ResponseHead { .. };
-    let eol = crlf_at(buf, 0);
-    if eol < 0 { return ResponseHead { .. }, Parse.NeedMore; }
+    let eol, line_result = head_line_end(buf, 0);
+    if line_result != Parse.Ok { return ResponseHead { .. }, line_result; }
     let sp1 = find_byte(buf[..eol], 0, ' ');
     if sp1 <= 0 { return ResponseHead { .. }, Parse.Bad; }
     let ver, vok = parse_version(buf[..sp1]);
@@ -357,16 +426,16 @@ fn parse_response_head(buf: const u8[:]) -> ResponseHead, Parse {
     res.keep_alive = ver >= 1;
     var conn_close = false;
     var conn_keep = false;
-    var chunked = false;
     var at = eol + 2;
     loop {
-        let fe = crlf_at(buf, at);
-        if fe < 0 { return ResponseHead { .. }, Parse.NeedMore; }
+        let fe, field_result = head_line_end(buf, at);
+        if field_result != Parse.Ok { return ResponseHead { .. }, field_result; }
         if fe == at { res.head_len = fe + 2; break; }
         let colon = find_byte_upto(buf, at, fe, ':');
         if colon <= at { return ResponseHead { .. }, Parse.Bad; }
         let name_at = at;
         let name_len = colon - at;
+        if !valid_field(buf[name_at..colon], buf[colon + 1..fe]) { return ResponseHead { .. }, Parse.Bad; }
         var value_at = colon + 1;
         while value_at < fe && (buf[value_at] == ' ' || buf[value_at] == '\t') { value_at += 1; }
         var value_end = fe;
@@ -376,19 +445,14 @@ fn parse_response_head(buf: const u8[:]) -> ResponseHead, Parse {
         }
         let fname = buf[name_at..name_at + name_len];
         let fval = buf[value_at..value_end];
-        if eq_ci(fname, "Content-Length") {
-            let cl, ok = parse_i64(fval);
-            if !ok { return ResponseHead { .. }, Parse.Bad; }
-            res.body_len = cl;
-        } else if eq_ci(fname, "Transfer-Encoding") {
-            if has_token(fval, "chunked") { chunked = true; }
-        } else if eq_ci(fname, "Connection") {
+        res.framing_error = parse_framing(res.body_len, ver, fname, fval);
+        if res.framing_error != FramingError.None { return res, Parse.BadFraming; }
+        if eq_ci(fname, "Connection") {
             conn_close = has_token(fval, "close");
             conn_keep = has_token(fval, "keep-alive");
         }
         at = fe + 2;
     }
-    if chunked { res.body_len = -2; }
     if conn_close { res.keep_alive = false; }
     else if conn_keep { res.keep_alive = true; }
     return res, Parse.Ok;

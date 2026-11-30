@@ -14,6 +14,7 @@
 import goost from "../../..";
 import goost.asio;
 import goost.beast;
+import os;
 
 let BUF: i64 = 4096;        // request bytes held per session
 let WBUF: i64 = 1024;       // response head + echoed target
@@ -88,16 +89,23 @@ fn try_request(ctx: asio::Context&, ss: Session[>..]&, free: i32[>..<]&, st: Sta
     let avail = ss[idx].in_len;
     if avail == 0 { return 0; }
     let req, res = beast::parse_request_head(ss[idx].buf[..avail]);
+    if res == beast::Parse.HeaderTooLarge || (res == beast::Parse.NeedMore && avail >= BUF) {
+        respond(ctx, ss, st, idx, 431, "header too large", false);
+        ss[idx].in_len = 0;
+        return 1;
+    }
     if res == beast::Parse.NeedMore {
-        if avail >= BUF {
-            respond(ctx, ss, st, idx, 431, "header too large", false);
-            ss[idx].in_len = 0;
-            return 1;
-        }
         return 0;
     }
-    if res == beast::Parse.Bad {
-        respond(ctx, ss, st, idx, 400, "bad request", false);
+    if res != beast::Parse.Ok {
+        if res == beast::Parse.BadFraming {
+            let reason = beast::framing_error_text(req.framing_error);
+            print("http rejected framing: ", reason);
+            flush_stdout();
+            respond(ctx, ss, st, idx, 400, reason, false);
+        } else {
+            respond(ctx, ss, st, idx, 400, "bad request", false);
+        }
         ss[idx].in_len = 0;
         return 1;
     }
