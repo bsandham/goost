@@ -14,6 +14,7 @@
 import goost from "../../..";
 import goost.asio;
 import goost.beast;
+import os;
 
 let BUF: i64 = 4096;
 let WBUF: i64 = 8192;
@@ -135,13 +136,16 @@ fn try_handshake(ctx: asio::Context&, ss: Session[>..]&, free: i32[>..<]&, idx: 
     let avail = ss[idx].in_len;
     if avail == 0 { return 0; }
     let req, res = beast::parse_request_head(ss[idx].buf[..avail]);
-    if res == beast::Parse.NeedMore {
-        if avail >= BUF { close_session(ctx, ss, free, idx); return -1; }
-        return 0;
-    }
-    if res == beast::Parse.Bad || !beast::is_handshake(req, ss[idx].buf[..avail]) {
+    if res == beast::Parse.NeedMore && avail < BUF { return 0; }
+    if res != beast::Parse.Ok || !beast::is_handshake(req, ss[idx].buf[..avail]) {
+        if res == beast::Parse.BadFraming {
+            print("ws rejected framing: ", beast::framing_error_text(req.framing_error));
+            flush_stdout();
+        }
         var o = beast::out(ss[idx].wbuf[..]);
-        beast::put_status(o, 400);
+        let status: u16 = if res == beast::Parse.HeaderTooLarge || res == beast::Parse.NeedMore { 431 } else { 400 };
+        beast::put_status(o, status);
+        beast::put_field_int(o, "Content-Length", 0);
         beast::put_field(o, "Connection", "close");
         beast::put(o, "\r\n");
         ss[idx].out_len = o.at;
