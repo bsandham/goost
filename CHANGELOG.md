@@ -6,6 +6,14 @@ see what exists and what changed between it.
 
 ## Unreleased
 
+### `beast`: reject ambiguous HTTP framing
+
+Both head parsers reject combined framing headers, duplicate lengths,
+unsupported transfer encodings and malformed fields. Lines are bounded to
+8192 bytes, including incomplete input. Callers must handle the new
+`Parse.BadFraming` (with a `FramingError` reason) and `Parse.HeaderTooLarge`
+results. Both examples log framing errors, return an error and close.
+
 ### Documentation, and the means to trust it
 
 The repository now builds a documentation site with ProperDocs (a drop-in
