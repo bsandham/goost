@@ -4,11 +4,11 @@
 [![Docs](https://github.com/bsandham/goost/actions/workflows/docs.yml/badge.svg)](https://bsandham.github.io/goost/)
 [![License: BSL-1.0](https://img.shields.io/badge/license-BSL--1.0-blue.svg)](LICENSE)
 
-Boost.Asio and Boost.Beast reimplemented in
-[Goose](https://github.com/aardappel/goose) — the memory-safe systems language
+Goost is a collection of Boost libraries reimplemented in
+[Goose](https://github.com/aardappel/goose), the memory-safe systems language
 with no heap, no garbage collector and no lifetime annotations.
 
-Three libraries, one package, no allocator anywhere in them:
+## Libraries
 
 | library | module | what it is |
 |---|---|---|
@@ -75,16 +75,7 @@ declared capacity, against Asio's 4.7 KiB. Both are in
 The same pages, rendered with search:
 **<https://bsandham.github.io/goost/>**
 
-## What is not there
+## Contributing
 
-Said plainly, because it is the first thing you need to know:
-
-- `asio`: no TLS, no `io_uring`, no kqueue/IOCP, no per-operation cancellation
-  tokens, no coroutines, synchronous DNS only.
-- `beast`: no TLS, no HTTP/2, no `permessage-deflate`, no fragmented-message
-  reassembly, 24 fields per head, bodies bounded by the session buffer.
-- One platform: the reactor is Linux `epoll`. Nothing else has been built.
-
-Contributions are welcome, including the ones above — see
-[CONTRIBUTING.md](CONTRIBUTING.md) for the ground rules and for what "done"
-means here. Licensed under [BSL-1.0](LICENSE), the same as Boost.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution guidelines.
+Goost is licensed under [BSL-1.0](LICENSE), the same license as Boost.
