@@ -122,7 +122,7 @@ Therefore:
 
 ## 5. What is in C, and why
 
-`src/goost_native.c` is 70 lines:
+`src/goost_native.c` is 61 lines:
 
 * `errno` is thread-local in libc, so it is read through a call;
 * `getaddrinfo` returns a linked list of `struct addrinfo`, and Goose has no

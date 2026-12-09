@@ -96,7 +96,7 @@ ctx.run() { ev =>
 struct Endpoint { ip: u32, port: u16 }
 ```
 
-`ip` is in **network order** as an integer — `0x7f000001` is `127.0.0.1`.
+`ip` is in **host byte order** as an integer — `0x7f000001` is `127.0.0.1`; `to_sockaddr` byte-swaps it into kernel layout.
 
 | function | what it does |
 |---|---|
@@ -125,7 +125,7 @@ closed for you; every socket is closed by exactly one explicit `close`.
 | `set_option(s, level, name, value) -> Err` | `setsockopt` |
 | `no_delay(s, on)` / `keep_alive(s, on)` / `reuse_address(s, on)` / `reuse_port(s, on)` | the four options worth naming |
 | `local_endpoint(s)` / `remote_endpoint(s) -> Endpoint, bool` | the bool is false on failure |
-| `connect(s, ep) -> Err` | **blocking**, with a timeout. Used by tests and clients; servers use `async_accept`. |
+| `connect(s, ep) -> Err` | **blocking**, with no timeout of its own — it blocks until the kernel times out. Used by tests and clients; servers use `async_accept`. |
 | `connect_async(c, s, ep, tag) -> Err` | in flight; reported as `Op.Connect` |
 | `async_read_some(c, s, buf, tag)` / `async_read(c, s, buf, tag)` | read at least one byte / fill `buf`; `Op.Read` |
 | `async_write_some(c, s, data, tag)` / `async_write(c, s, data, tag)` | write what fits / write all of it; `Op.Write` |
