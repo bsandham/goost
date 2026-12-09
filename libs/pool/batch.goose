@@ -24,7 +24,7 @@ import slot_pool;
 //   stride  step between selected positions; the n positions must be distinct
 //           (an odd stride on a power-of-two length always is)
 //   n       how many slots this batch replaces
-//   values  the n new payloads; `values.len` must equal n
+//   values  the new payloads; `values.len >= n`
 //
 // Afterwards `handles` is a permutation of itself: the selected positions have
 // been rotated, so the same slots are reached through different positions, and
