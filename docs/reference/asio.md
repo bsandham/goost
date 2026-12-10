@@ -74,7 +74,7 @@ top level.
 | `stop(c)` / `restart(c)` / `stopped(c)` | leave the run loop at the next safe point |
 | `work_started(c)` / `work_finished(c)` | keep `run` alive (and blocking) while work is outstanding |
 | `has_work(c) -> bool` | whether `run` would block |
-| `post(c, tag)` / `post_defer(c, tag)` | queue an `Op.Post` / `Op.Defer` event; `defer` runs after the events already ready |
+| `post(c, tag)` / `post_defer(c, tag)` | queue an `Op.Post` / `Op.Defer` event; both queue in FIFO order on the same queue and are delivered before epoll-ready events, so `defer` does not run after the events already ready — `Defer` is only a distinct `Op` tag for the handler to distinguish |
 | `persist_interest(c)` | keep the kernel's interest armed across completions instead of `EPOLLONESHOT` + one `EPOLL_CTL_MOD` per operation. Set it before the first operation. This is where the echo benchmark's syscall count comes from. |
 | `next_timeout_ms` / `drop_posts` / `refresh` / `ensure_fd` / `forget_fd` / `cancel_fd` | reactor internals; `cancel_fd` is the one callers use, and `close` calls it |
 

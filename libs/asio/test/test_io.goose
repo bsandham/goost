@@ -9,6 +9,9 @@ fn main() {
     assert(asio::init(ctx) == asio::Err.Ok);
 
     // --- post / defer / run_one ------------------------------------------
+    // Contract: post and post_defer queue in FIFO order on the same queue;
+    // Defer is only a distinct Op tag, not a later delivery — drive drains
+    // the queue before polling the kernel (see io.goose).
     asio::post(ctx, 10);
     asio::post_defer(ctx, 11);
     var got: i64[>..] = [];
