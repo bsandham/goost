@@ -37,3 +37,8 @@ errors — is [`docs/reference/asio.md`](../../docs/reference/asio.md).
 
 Run it: `goose build libs/asio/example/echo_server.goose`, then
 `libs/asio/example/echo_server 9100 1`.
+
+For messages between threads, use Goose's native bounded queues. The
+[message-passing guide](../../docs/how-to/pass-messages-between-threads.md)
+covers backpressure, memory ownership and use alongside a reactor. Build and
+run `libs/asio/example/message_queue.goose` for a producer/consumer example.

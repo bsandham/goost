@@ -61,6 +61,7 @@ nav:
   - How-to:
       - Run the benchmarks: how-to/run-the-benchmarks.md
       - Add a library: how-to/add-a-library.md
+      - Pass messages between threads: how-to/pass-messages-between-threads.md
   - Reference:
       - asio: reference/asio.md
       - beast: reference/beast.md

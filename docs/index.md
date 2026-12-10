@@ -33,6 +33,8 @@ let req, res = beast::parse_request_head(buf[..used]);
   it does with errors.
 - **[asio design](explanation/asio-design.md)** — why a completion carries an
   `i64` tag instead of a handler, and why there are no strands.
+- **[Pass messages between threads](how-to/pass-messages-between-threads.md)** —
+  native bounded queues, backpressure and a runnable producer/consumer example.
 
 </div>
 

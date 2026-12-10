@@ -120,6 +120,12 @@ Therefore:
   CPU work is `thread_spawn` + `qput`/`qget` of flat job and result structs,
   which the standard library documents.
 
+The [message-passing guide](../how-to/pass-messages-between-threads.md) shows a
+bounded producer/consumer queue and its backpressure policy. Native queues use
+runtime locking and per-message allocation; the reactor's local completion queue
+is separate. Poll worker messages on the context thread, since a native enqueue
+does not wake the reactor.
+
 ## 5. What is in C, and why
 
 `src/goost_native.c` is 61 lines:

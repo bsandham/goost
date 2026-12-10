@@ -68,7 +68,7 @@ declared capacity, against Asio's 4.7 KiB. Both are in
 | | |
 |---|---|
 | **Tutorial** | [Getting started](docs/tutorials/getting-started.md) |
-| **How-to** | [Run the benchmarks](docs/how-to/run-the-benchmarks.md) · [Add a library](docs/how-to/add-a-library.md) |
+| **How-to** | [Run the benchmarks](docs/how-to/run-the-benchmarks.md) · [Add a library](docs/how-to/add-a-library.md) · [Pass messages between threads](docs/how-to/pass-messages-between-threads.md) |
 | **Reference** | [asio](docs/reference/asio.md) · [beast](docs/reference/beast.md) · [pool](docs/reference/pool.md) · [repository layout](docs/reference/layout.md) |
 | **Explanation** | [asio design](docs/explanation/asio-design.md) · [beast](docs/explanation/beast.md) · [pool batch](docs/explanation/pool-batch.md) |
 

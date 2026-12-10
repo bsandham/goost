@@ -6,6 +6,13 @@ see what exists and what changed between it.
 
 ## Unreleased
 
+### Native bounded message passing
+
+A producer/consumer example and guide show how to use Goose's native typed
+queues between threads, handle full queues without losing messages, and join
+workers after draining their output. The guide distinguishes these queues from
+preallocated rings and explains how to poll results from an Asio context.
+
 ### `beast`: reject ambiguous HTTP framing
 
 Both head parsers reject combined framing headers, duplicate lengths,

@@ -66,6 +66,11 @@ to be shared — scale out with one context per thread and `reuse_port`. It is a
 `root struct`, so it must be the owner of anything it holds; declare it once at
 top level.
 
+For communication between context owners, see
+[Pass messages between threads](../how-to/pass-messages-between-threads.md).
+Goose's native queues are separate from the context's `post`/`post_defer` queue;
+enqueueing a native message does not wake the reactor.
+
 | function | what it does |
 |---|---|
 | `init(c: Context&) -> Err` | create the epoll set and ignore `SIGPIPE`. Idempotent. |
