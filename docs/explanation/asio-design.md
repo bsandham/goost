@@ -81,7 +81,7 @@ handler, the handler holds the session, the session holds the socket. Goost
 has no heap and no reference counting, so a session is a slot:
 
 ```goose
-struct Session { used: bool, sock: asio::Socket, buf: u8[32768] }
+struct Session { used: bool, sock: asio::Socket, buf: u8[4096] }
 var sessions: Session[>..] = [];
 var free: i32[>..<] = [];       // slots reused, like a slab
 ```

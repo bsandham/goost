@@ -11,7 +11,8 @@ Two echo servers with the same design and the same tuning, plus a raw
 | `goost/N` | `libs/asio/example/echo_server.goose` | 1 or 4 | Goost, session table, `SO_REUSEPORT` when N > 1 |
 | `asio/N` | `libs/asio/bench/asio_echo.cpp` | 1 or 4 | Boost.Asio 1.83, `shared_ptr<Session>`, `SO_REUSEPORT` when N > 1 |
 
-All three use a 32 KiB session buffer, `TCP_NODELAY`, non-blocking sockets,
+The raw and Asio servers use a 32 KiB session buffer and the Goost server a
+4 KiB one, `TCP_NODELAY`, non-blocking sockets,
 level-triggered epoll with `EPOLLONESHOT` and one `EPOLL_CTL_MOD` per operation
 start. Every session does `read → write → read`. The Asio server is written
 the idiomatic way (`enable_shared_from_this`, lambda handlers,
@@ -97,7 +98,10 @@ Reading the table:
 ## Memory per connection
 
 `libs/asio/bench/idle_rss.py` opens 1000 connections, sends nothing, and reads the
-server's peak RSS. All three declare a 32 KiB per-connection buffer.
+server's peak RSS. The raw and Asio servers declare a 32 KiB per-connection
+buffer; the Goost rows below were measured with the old 32 KiB build — the
+shipped echo server now declares 4 KiB, which measured 4,169 B/connection
+(see below).
 
 | server | base RSS | peak RSS with 1000 idle conns | per connection |
 |---|---|---|---|
@@ -109,14 +113,15 @@ server's peak RSS. All three declare a 32 KiB per-connection buffer.
 
 This is the one clear loss, and it is a property of the memory model rather
 than of the reactor. Goost default-initializes the whole fixed array when a
-session is pushed (`buf: u8[32768]`), so every one of the 32 KiB becomes
-resident at once. Asio's `std::array<char, 32768>` is uninitialized, so only
+session is pushed (`buf: u8[32768]` in the measured build), so every one of
+the 32 KiB becomes resident at once. Asio's `std::array<char, 32768>` is uninitialized, so only
 the pages the reads actually touch become resident — 4.7 KiB for a connection
 that has only exchanged 64 bytes.
 
 The buffer, not the bookkeeping, is the difference: rebuilding the same
 server with a 4 KiB buffer measured 4,169 B/connection, i.e. ~100 bytes of
-slot-table state above the declared buffer. Under real traffic that fills the
+slot-table state above the declared buffer. That 4 KiB build is now the
+shipped echo server. Under real traffic that fills the
 buffer, the two converge; the gap is the *eager* cost, not overhead per
 connection. Size buffers to the protocol and it disappears.
 

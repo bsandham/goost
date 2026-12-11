@@ -16,7 +16,10 @@
 import goost from "../../..";
 import goost.asio;
 
-let BUF: i64 = 32768;
+// 4 KiB: the declared capacity is the only lever on eager per-connection
+// memory (see docs/explanation/asio-benchmarks.md). async_read_some
+// delivers larger messages in multiple reads, so correctness is unchanged.
+let BUF: i64 = 4096;
 
 struct Session {
     used: bool = false,
