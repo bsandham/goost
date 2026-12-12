@@ -106,6 +106,30 @@ fn main() {
     assert(wr.status == 200);
     assert(wr.body_len == 2);
 
+    // Reason phrases for codes a server plausibly emits: 201 and 301 must
+    // serialise with their real text, not "Unknown", and parse back.
+    var created_buf: u8[128] = [0; 128];
+    var co = beast::out(created_buf[..]);
+    beast::put_status(co, 201);
+    beast::put_field_int(co, "Content-Length", 0);
+    beast::put(co, "\r\n");
+    assert(created_buf[..co.at] == "HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n"[..]);
+    let created, cres = beast::parse_response_head(created_buf[..co.at]);
+    assert(cres == beast::Parse.Ok);
+    assert(created.status == 201);
+
+    var moved_buf: u8[128] = [0; 128];
+    var mo = beast::out(moved_buf[..]);
+    beast::put_status(mo, 301);
+    beast::put_field(mo, "Location", "/new");
+    beast::put_field_int(mo, "Content-Length", 0);
+    beast::put(mo, "\r\n");
+    assert(moved_buf[..mo.at] == "HTTP/1.1 301 Moved Permanently\r\nLocation: /new\r\nContent-Length: 0\r\n\r\n"[..]);
+    let moved, mres = beast::parse_response_head(moved_buf[..mo.at]);
+    assert(mres == beast::Parse.Ok);
+    assert(moved.status == 301);
+    assert(beast::resp_field(moved, moved_buf[..mo.at], "location") == "/new"[..]);
+
     var grown: u8[>..] = [];
     beast::write_response(grown, 200, "hello", true);
     assert(grown == "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Type: text/plain\r\nConnection: keep-alive\r\n\r\nhello"[..]);
