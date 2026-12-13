@@ -138,5 +138,24 @@ fn main() {
     beast::write_request(creq_out, beast::Method.Get, "/x", "host", "", true);
     assert(creq_out == "GET /x HTTP/1.1\r\nHost: host\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"[..]);
 
+    // Field limit: MAX_FIELDS (24) fields parse fine; the 25th is Parse.Bad
+    // (which http_server answers 400), not HeaderTooLarge/431 — that is only
+    // for an over-long start or field line.
+    var many_buf: u8[512] = [0; 512];
+    var many = beast::out(many_buf[..]);
+    beast::put(many, "GET / HTTP/1.1\r\n");
+    for i in 24 { beast::put_field(many, "X", "y"); }
+    beast::put(many, "\r\n");
+    let many_req, many_res = beast::parse_request_head(many_buf[..many.at]);
+    assert(many_res == beast::Parse.Ok);
+    assert(many_req.nfields == 24);
+    var over_buf: u8[512] = [0; 512];
+    var over = beast::out(over_buf[..]);
+    beast::put(over, "GET / HTTP/1.1\r\n");
+    for i in 25 { beast::put_field(over, "X", "y"); }
+    beast::put(over, "\r\n");
+    let _, over_res = beast::parse_request_head(over_buf[..over.at]);
+    assert(over_res == beast::Parse.Bad);
+
     print("http ok");
 }
