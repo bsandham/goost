@@ -157,5 +157,81 @@ fn main() {
     let _, over_res = beast::parse_request_head(over_buf[..over.at]);
     assert(over_res == beast::Parse.Bad);
 
+    // BadFraming: ambiguous or unsupported body framing is rejected with
+    // the reason in framing_error, for request and response heads alike.
+    // Content-Length together with Transfer-Encoding, in either order.
+    let bf1, bf1r = beast::parse_request_head("POST / HTTP/1.1\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n");
+    assert(bf1r == beast::Parse.BadFraming);
+    assert(bf1.framing_error == beast::FramingError.LengthAndTransferEncoding);
+    let bf2, bf2r = beast::parse_request_head("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n");
+    assert(bf2r == beast::Parse.BadFraming);
+    assert(bf2.framing_error == beast::FramingError.LengthAndTransferEncoding);
+    let bf3, bf3r = beast::parse_response_head("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n");
+    assert(bf3r == beast::Parse.BadFraming);
+    assert(bf3.framing_error == beast::FramingError.LengthAndTransferEncoding);
+
+    // Duplicate Content-Length, identical or conflicting, is rejected;
+    // a comma-joined value is not a number, so it is InvalidLength.
+    let bf4, bf4r = beast::parse_request_head("POST / HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\n");
+    assert(bf4r == beast::Parse.BadFraming);
+    assert(bf4.framing_error == beast::FramingError.DuplicateLength);
+    let bf5, bf5r = beast::parse_request_head("POST / HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\n");
+    assert(bf5r == beast::Parse.BadFraming);
+    assert(bf5.framing_error == beast::FramingError.DuplicateLength);
+    let bf6, bf6r = beast::parse_request_head("POST / HTTP/1.1\r\nContent-Length: 5, 5\r\n\r\n");
+    assert(bf6r == beast::Parse.BadFraming);
+    assert(bf6.framing_error == beast::FramingError.InvalidLength);
+    let bf7, bf7r = beast::parse_response_head("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\n");
+    assert(bf7r == beast::Parse.BadFraming);
+    assert(bf7.framing_error == beast::FramingError.DuplicateLength);
+
+    // Invalid Content-Length: empty, trailing junk, and over the
+    // 0x7fffffffffffff cap parse_i64 enforces.
+    let bf8, bf8r = beast::parse_request_head("POST / HTTP/1.1\r\nContent-Length:\r\n\r\n");
+    assert(bf8r == beast::Parse.BadFraming);
+    assert(bf8.framing_error == beast::FramingError.InvalidLength);
+    let bf9, bf9r = beast::parse_request_head("POST / HTTP/1.1\r\nContent-Length: 12x\r\n\r\n");
+    assert(bf9r == beast::Parse.BadFraming);
+    assert(bf9.framing_error == beast::FramingError.InvalidLength);
+    let bf10, bf10r = beast::parse_request_head("POST / HTTP/1.1\r\nContent-Length: 99999999999999999\r\n\r\n");
+    assert(bf10r == beast::Parse.BadFraming);
+    assert(bf10.framing_error == beast::FramingError.InvalidLength);
+    let bf11, bf11r = beast::parse_response_head("HTTP/1.1 200 OK\r\nContent-Length: 12x\r\n\r\n");
+    assert(bf11r == beast::Parse.BadFraming);
+    assert(bf11.framing_error == beast::FramingError.InvalidLength);
+
+    // Only a single, unparameterized chunked coding is supported:
+    // other codings, a coding list, a duplicate field, and chunked
+    // on HTTP/1.0 are all rejected.
+    let bf12, bf12r = beast::parse_request_head("POST / HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n");
+    assert(bf12r == beast::Parse.BadFraming);
+    assert(bf12.framing_error == beast::FramingError.UnsupportedTransferEncoding);
+    let bf13, bf13r = beast::parse_request_head("POST / HTTP/1.1\r\nTransfer-Encoding: chunked, gzip\r\n\r\n");
+    assert(bf13r == beast::Parse.BadFraming);
+    assert(bf13.framing_error == beast::FramingError.UnsupportedTransferEncoding);
+    let bf14, bf14r = beast::parse_request_head("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n");
+    assert(bf14r == beast::Parse.BadFraming);
+    assert(bf14.framing_error == beast::FramingError.DuplicateTransferEncoding);
+    let bf15, bf15r = beast::parse_request_head("POST / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n");
+    assert(bf15r == beast::Parse.BadFraming);
+    assert(bf15.framing_error == beast::FramingError.UnsupportedTransferEncoding);
+    let bf16, bf16r = beast::parse_response_head("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n");
+    assert(bf16r == beast::Parse.BadFraming);
+    assert(bf16.framing_error == beast::FramingError.UnsupportedTransferEncoding);
+    let bf17, bf17r = beast::parse_response_head("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n");
+    assert(bf17r == beast::Parse.BadFraming);
+    assert(bf17.framing_error == beast::FramingError.DuplicateTransferEncoding);
+    let bf18, bf18r = beast::parse_response_head("HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+    assert(bf18r == beast::Parse.BadFraming);
+    assert(bf18.framing_error == beast::FramingError.UnsupportedTransferEncoding);
+
+    // The reason text a server can log or send back for each error.
+    assert(beast::framing_error_text(beast::FramingError.None) == ""[..]);
+    assert(beast::framing_error_text(bf1.framing_error) == "both Content-Length and Transfer-Encoding"[..]);
+    assert(beast::framing_error_text(bf4.framing_error) == "duplicate Content-Length"[..]);
+    assert(beast::framing_error_text(bf9.framing_error) == "invalid Content-Length"[..]);
+    assert(beast::framing_error_text(bf12.framing_error) == "unsupported Transfer-Encoding"[..]);
+    assert(beast::framing_error_text(bf14.framing_error) == "duplicate Transfer-Encoding"[..]);
+
     print("http ok");
 }
