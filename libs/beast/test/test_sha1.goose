@@ -47,9 +47,9 @@ fn main() {
           "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
 
     // One full 64-byte block of 'a'.
-    var block: u8[64] = [0; 64];
-    for i in 64 { block[i] = 'a'; }
-    check(block[..], "0098ba824b5c16427bd7a1122a5a442a25ec644d");
+    var blk: u8[64] = [0; 64];
+    for i in 64 { blk[i] = 'a'; }
+    check(blk[..], "0098ba824b5c16427bd7a1122a5a442a25ec644d");
 
     // A million 'a's, streamed a thousand at a time.
     var chunk: u8[1000] = [0; 1000];
