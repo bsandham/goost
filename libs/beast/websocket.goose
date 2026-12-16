@@ -89,7 +89,10 @@ struct FrameHead {
 
 // Parse a frame header. Payload lengths of 126 and 127 use the extended
 // forms; 127 is read as a 64-bit length and rejected when it would not fit an
-// i64, which no payload this library handles does.
+// i64, which no payload this library handles does. Frames the RFC forbids
+// outright are Parse.Bad, not the caller's problem: a set RSV bit (no
+// extension is negotiated), a reserved opcode (0x3-0x7, 0xB-0xF), and a
+// control frame that is fragmented or carries over 125 bytes (§5.5).
 fn parse_frame_head(buf: const u8[:]) -> FrameHead, Parse {
     if buf.len < 2 { return FrameHead { .. }, Parse.NeedMore; }
     var fh = FrameHead { .. };
@@ -97,6 +100,13 @@ fn parse_frame_head(buf: const u8[:]) -> FrameHead, Parse {
     fh.opcode = buf[0] & 0x0f;
     fh.masked = (buf[1] & MASK_BIT) != 0;
     let short = buf[1] & 0x7f;
+    if (buf[0] & 0x70) != 0 { return FrameHead { .. }, Parse.Bad; }
+    if (fh.opcode >= 0x3 && fh.opcode <= 0x7) || fh.opcode >= 0xb {
+        return FrameHead { .. }, Parse.Bad;
+    }
+    if fh.opcode >= OP_CLOSE && (!fh.fin || short > 125) {
+        return FrameHead { .. }, Parse.Bad;
+    }
     var at: i64 = 2;
     if short < 126 {
         fh.len = short;

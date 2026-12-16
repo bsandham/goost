@@ -2,6 +2,15 @@
 import goost from "../../..";
 import goost.beast;
 
+// Parse result for a bare two-byte frame head.
+fn head_result(b0: u8, b1: u8) -> beast::Parse {
+    var raw: u8[>..] = [];
+    raw.push(b0);
+    raw.push(b1);
+    let _, res = beast::parse_frame_head(raw[..]);
+    return res;
+}
+
 fn main() {
     // RFC 6455 §1.3: the example key and the accept value it must produce.
     var acc: u8[>..] = [];
@@ -64,6 +73,32 @@ fn main() {
     // payload; the parser says NeedMore until the whole header arrives.
     let _, nok = beast::parse_frame_head(f[..1]);
     assert(nok == beast::Parse.NeedMore);
+
+    // Frames the RFC forbids outright are Bad, not Ok: any RSV bit (no
+    // extension negotiated), reserved opcodes 0x3-0x7 and 0xB-0xF, and
+    // control frames that are fragmented or carry over 125 bytes.
+    assert(head_result(0xc1, 0) == beast::Parse.Bad);   // RSV1
+    assert(head_result(0xa1, 0) == beast::Parse.Bad);   // RSV2
+    assert(head_result(0x91, 0) == beast::Parse.Bad);   // RSV3
+    assert(head_result(0x83, 0) == beast::Parse.Bad);   // reserved data
+    assert(head_result(0x87, 0) == beast::Parse.Bad);
+    assert(head_result(0x8b, 0) == beast::Parse.Bad);   // reserved control
+    assert(head_result(0x8f, 0) == beast::Parse.Bad);
+    assert(head_result(0x09, 0) == beast::Parse.Bad);   // fragmented ping
+    assert(head_result(0x08, 0) == beast::Parse.Bad);   // fragmented close
+    assert(head_result(0x89, 126) == beast::Parse.Bad); // oversized ping
+    assert(head_result(0x8a, 127) == beast::Parse.Bad); // oversized pong
+    // The valid neighbours still parse: every defined opcode at len 0, a
+    // 125-byte control frame, and a fragmented data frame. An extended
+    // data length with the extension missing is NeedMore, not Bad.
+    assert(head_result(0x80, 0) == beast::Parse.Ok);    // continuation
+    assert(head_result(0x81, 0) == beast::Parse.Ok);    // text
+    assert(head_result(0x82, 0) == beast::Parse.Ok);    // binary
+    assert(head_result(0x88, 0) == beast::Parse.Ok);    // close
+    assert(head_result(0x89, 125) == beast::Parse.Ok);  // ping at the cap
+    assert(head_result(0x8a, 0) == beast::Parse.Ok);    // pong
+    assert(head_result(0x01, 0) == beast::Parse.Ok);    // fragmented text
+    assert(head_result(0x82, 126) == beast::Parse.NeedMore);
 
     // Masking is its own inverse and stays in phase across pieces.
     var p: u8[>..] = [];
