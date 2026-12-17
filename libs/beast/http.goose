@@ -570,9 +570,14 @@ fn chunked_step(ch: Chunked&, buf: const u8[:], out: u8[:], out_at: i64&) -> i64
 struct Out {
     dst: u8[:],
     at: i64 = 0,
+    // Set when put dropped bytes because dst filled up. A caller that
+    // already wrote a Content-Length for the full message must check this
+    // before sending: o.at alone cannot distinguish an exact fit from a
+    // truncation.
+    overflow: bool = false,
 }
 
-fn out(dst: u8[:]) -> Out { return Out { dst: dst, at: 0 }; }
+fn out(dst: u8[:]) -> Out { return Out { dst: dst, at: 0, overflow: false }; }
 
 fn put(o: Out&, s: const u8[:]) {
     var i: i64 = 0;
@@ -581,6 +586,7 @@ fn put(o: Out&, s: const u8[:]) {
         o.at += 1;
         i += 1;
     }
+    if i < s.len { o.overflow = true; }
 }
 
 fn put_int(o: Out&, v: i64) {

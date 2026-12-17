@@ -75,9 +75,23 @@ fn respond(ctx: asio::Context&, ss: Session[>..]&, st: Stats&, idx: i64, status:
     beast::put_field(o, "Connection", beast::connection_text(keep));
     beast::put(o, "\r\n");
     beast::put(o, body);
+    var keep_alive = keep;
+    if o.overflow {
+        // The head already promises body.len bytes the buffer could not
+        // hold; sending o.at bytes would leave the client waiting for the
+        // rest. Answer a small 413 that fits instead, and close.
+        o = beast::out(ss[idx].wbuf[..]);
+        beast::put_status(o, 413);
+        beast::put_field_int(o, "Content-Length", 18);
+        beast::put_field(o, "Content-Type", "text/plain");
+        beast::put_field(o, "Connection", "close");
+        beast::put(o, "\r\n");
+        beast::put(o, "response too large");
+        keep_alive = false;
+    }
     ss[idx].out_len = o.at;
     ss[idx].state = ST_WRITE;
-    ss[idx].closing = !keep;
+    ss[idx].closing = !keep_alive;
     st.bytes_out += o.at;
     asio::async_write(ctx, ss[idx].sock, ss[idx].wbuf[..ss[idx].out_len], idx);
 }

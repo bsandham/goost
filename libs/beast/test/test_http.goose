@@ -106,6 +106,26 @@ fn main() {
     assert(wr.status == 200);
     assert(wr.body_len == 2);
 
+    // Truncation is reported, not silent: a 200 response written into an
+    // 8-byte destination fills it exactly and sets overflow, while an
+    // exact fit (and an empty put at a full buffer) does not.
+    assert(!o.overflow);
+    var tiny: u8[8] = [0; 8];
+    var to = beast::out(tiny[..]);
+    beast::put_status(to, 200);
+    beast::put_field_int(to, "Content-Length", 2);
+    beast::put(to, "\r\n");
+    beast::put(to, "ok");
+    assert(to.at == 8);
+    assert(to.overflow);
+    var exact: u8[2] = [0; 2];
+    var eo = beast::out(exact[..]);
+    beast::put(eo, "ok");
+    beast::put(eo, "");
+    assert(eo.at == 2 && !eo.overflow);
+    beast::put(eo, "!");
+    assert(eo.at == 2 && eo.overflow);
+
     // Reason phrases for codes a server plausibly emits: 201 and 301 must
     // serialise with their real text, not "Unknown", and parse back.
     var created_buf: u8[128] = [0; 128];
