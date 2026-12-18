@@ -413,8 +413,10 @@ fn parse_request_head(buf: const u8[:]) -> Request, Parse {
         req.framing_error = parse_framing(req.body_len, ver, fname, fval);
         if req.framing_error != FramingError.None { return req, Parse.BadFraming; }
         if eq_ci(fname, "Connection") {
-            conn_close = has_token(fval, "close");
-            conn_keep = has_token(fval, "keep-alive");
+            // Repeated Connection fields accumulate (RFC 9110 7.6.1: the
+            // field value is the list union); close dominates below.
+            conn_close = conn_close || has_token(fval, "close");
+            conn_keep = conn_keep || has_token(fval, "keep-alive");
         }
         at = fe + 2;
     }
@@ -462,8 +464,10 @@ fn parse_response_head(buf: const u8[:]) -> ResponseHead, Parse {
         res.framing_error = parse_framing(res.body_len, ver, fname, fval);
         if res.framing_error != FramingError.None { return res, Parse.BadFraming; }
         if eq_ci(fname, "Connection") {
-            conn_close = has_token(fval, "close");
-            conn_keep = has_token(fval, "keep-alive");
+            // Repeated Connection fields accumulate (RFC 9110 7.6.1: the
+            // field value is the list union); close dominates below.
+            conn_close = conn_close || has_token(fval, "close");
+            conn_keep = conn_keep || has_token(fval, "keep-alive");
         }
         at = fe + 2;
     }

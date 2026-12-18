@@ -35,6 +35,31 @@ fn main() {
     assert(okc == beast::Parse.Ok);
     assert(!rc.keep_alive);
 
+    // Repeated Connection fields accumulate: close wins in either order,
+    // for requests and responses alike (the last field must not erase it).
+    let close_first = "GET / HTTP/1.1\r\nConnection: close\r\nConnection: keep-alive\r\n\r\n";
+    let rcf, okcf = beast::parse_request_head(close_first);
+    assert(okcf == beast::Parse.Ok);
+    assert(!rcf.keep_alive);
+    let close_last = "GET / HTTP/1.1\r\nConnection: keep-alive\r\nConnection: close\r\n\r\n";
+    let rcl, okcl = beast::parse_request_head(close_last);
+    assert(okcl == beast::Parse.Ok);
+    assert(!rcl.keep_alive);
+    let resp_close_first = "HTTP/1.1 200 OK\r\nConnection: close\r\nConnection: keep-alive\r\n\r\n";
+    let scf, okscf = beast::parse_response_head(resp_close_first);
+    assert(okscf == beast::Parse.Ok);
+    assert(!scf.keep_alive);
+    let resp_close_last = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nConnection: close\r\n\r\n";
+    let scl, okscl = beast::parse_response_head(resp_close_last);
+    assert(okscl == beast::Parse.Ok);
+    assert(!scl.keep_alive);
+    // Accumulation must not invent a close either: repeated keep-alive on
+    // HTTP/1.0 still opts in.
+    let keep_twice = "GET / HTTP/1.0\r\nConnection: keep-alive\r\nConnection: keep-alive\r\n\r\n";
+    let rkt, okkt = beast::parse_request_head(keep_twice);
+    assert(okkt == beast::Parse.Ok);
+    assert(rkt.keep_alive);
+
     // Content-Length and body.
     let post = "POST /p HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello";
     let preq, pok = beast::parse_request_head(post);
