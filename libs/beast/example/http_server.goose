@@ -30,6 +30,8 @@ struct Session {
     in_len: i64 = 0,
     out_len: i64 = 0,
     chunking: bool = false,
+    chunk_head_len: i64 = 0,
+    chunk_keep_alive: bool = false,
     body_len: i64 = 0,
     chk: beast::Chunked,
     buf: u8[BUF],
@@ -54,6 +56,18 @@ fn compact(ss: Session[>..]&, idx: i64, from: i64) {
     ss[idx].in_len = n;
 }
 
+// Drop `used` consumed chunk bytes after a retained request head, keeping
+// the head itself so resumption does not re-parse leftover chunks as a head.
+fn compact_chunks(ss: Session[>..]&, idx: i64, head: i64, used: i64) {
+    let n = ss[idx].in_len - head - used;
+    var i: i64 = 0;
+    while i < n {
+        ss[idx].buf[head + i] = ss[idx].buf[head + used + i];
+        i += 1;
+    }
+    ss[idx].in_len = head + n;
+}
+
 fn close_session(ctx: asio::Context&, ss: Session[>..]&, free: i32[>..<]&, idx: i64) {
     if !ss[idx].live { return; }
     asio::close(ctx, ss[idx].sock);
@@ -61,6 +75,7 @@ fn close_session(ctx: asio::Context&, ss: Session[>..]&, free: i32[>..<]&, idx: 
     ss[idx].state = ST_READ;
     ss[idx].in_len = 0;
     ss[idx].chunking = false;
+    ss[idx].chunk_head_len = 0;
     ss[idx].closing = false;
     free.push(idx as i32);
 }
@@ -102,6 +117,39 @@ fn respond(ctx: asio::Context&, ss: Session[>..]&, st: Stats&, idx: i64, status:
 fn try_request(ctx: asio::Context&, ss: Session[>..]&, free: i32[>..<]&, st: Stats&, idx: i64) -> i64 {
     let avail = ss[idx].in_len;
     if avail == 0 { return 0; }
+    if ss[idx].chunking {
+        // Resuming a chunked body: the head is retained in the buffer and
+        // must not be re-parsed; feed only the bytes after it to the decoder.
+        let head = ss[idx].chunk_head_len;
+        let used = beast::chunked_step(ss[idx].chk, ss[idx].buf[head..avail],
+                                       ss[idx].body[..], ss[idx].body_len);
+        if used < 0 {
+            respond(ctx, ss, st, idx, 400, "bad chunked body", false);
+            ss[idx].in_len = 0;
+            ss[idx].chunking = false;
+            ss[idx].chunk_head_len = 0;
+            return 1;
+        }
+        if !ss[idx].chk.done {
+            if avail >= BUF && used == 0 {
+                respond(ctx, ss, st, idx, 413, "request too large", false);
+                ss[idx].in_len = 0;
+                ss[idx].chunking = false;
+                ss[idx].chunk_head_len = 0;
+                return 1;
+            }
+            compact_chunks(ss, idx, head, used);
+            return 0;
+        }
+        let consumed = head + used;
+        st.requests += 1;
+        respond(ctx, ss, st, idx, 200, ss[idx].body[..ss[idx].body_len],
+                ss[idx].chunk_keep_alive);
+        ss[idx].chunking = false;
+        ss[idx].chunk_head_len = 0;
+        compact(ss, idx, consumed);
+        return 1;
+    }
     let req, res = beast::parse_request_head(ss[idx].buf[..avail]);
     if res == beast::Parse.HeaderTooLarge || (res == beast::Parse.NeedMore && avail >= BUF) {
         respond(ctx, ss, st, idx, 431, "header too large", false);
@@ -136,11 +184,8 @@ fn try_request(ctx: asio::Context&, ss: Session[>..]&, free: i32[>..<]&, st: Sta
         }
         consumed = need;
     } else if req.body_len == -2 {
-        if !ss[idx].chunking {
-            ss[idx].chunking = true;
-            ss[idx].chk = beast::Chunked { .. };
-            ss[idx].body_len = 0;
-        }
+        ss[idx].chk = beast::Chunked { .. };
+        ss[idx].body_len = 0;
         let used = beast::chunked_step(ss[idx].chk, ss[idx].buf[req.head_len..avail],
                                        ss[idx].body[..], ss[idx].body_len);
         if used < 0 {
@@ -149,8 +194,16 @@ fn try_request(ctx: asio::Context&, ss: Session[>..]&, free: i32[>..<]&, st: Sta
             return 1;
         }
         if !ss[idx].chk.done {
-            // Drop what the decoder consumed and read more into the room.
-            compact(ss, idx, req.head_len + used);
+            if avail >= BUF && used == 0 {
+                respond(ctx, ss, st, idx, 413, "request too large", false);
+                ss[idx].in_len = 0;
+                return 1;
+            }
+            // Retain the head; drop only consumed chunk bytes and read more.
+            ss[idx].chunking = true;
+            ss[idx].chunk_head_len = req.head_len;
+            ss[idx].chunk_keep_alive = req.keep_alive;
+            compact_chunks(ss, idx, req.head_len, used);
             return 0;
         }
         consumed = req.head_len + used;
@@ -204,6 +257,7 @@ fn serve(port: u16, share_port: bool, seconds: i64) {
                     ss[idx].state = ST_READ;
                     ss[idx].in_len = 0;
                     ss[idx].chunking = false;
+                    ss[idx].chunk_head_len = 0;
                     st.accepted += 1;
                     asio::no_delay(ss[idx].sock, true);
                     asio::async_read_some(ctx, ss[idx].sock, ss[idx].buf[..], idx);
