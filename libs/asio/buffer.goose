@@ -60,13 +60,12 @@ fn append(b: FlatBuffer&, bytes: const u8[:]) -> bool {
 // Reserve n bytes at the end for a read, returning the region to read
 // into. Commit how much of it the kernel filled with commit().
 fn prepare(b: FlatBuffer&, n: i64) -> u8[:] {
+    // Compact first: compaction shrinks data.len, so any base captured
+    // before it is stale and slicing with it is out of range.
+    if b.data.len + n > BUFFER_CAP { compact(b); }
     let old = b.data.len;
     var want = old + n;
-    if want > BUFFER_CAP {
-        compact(b);
-        want = b.data.len + n;
-        if want > BUFFER_CAP { want = BUFFER_CAP; }
-    }
+    if want > BUFFER_CAP { want = BUFFER_CAP; }
     if want <= old { return b.data[old..old]; }
     b.data.resize(want, 0);
     return b.data[old..want];

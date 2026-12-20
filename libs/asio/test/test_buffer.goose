@@ -48,5 +48,20 @@ fn main() {
     asio::consume(big, 1000);
     assert(asio::append(big, "x"));   // room after the consumed prefix
 
+    // prepare after compaction: the reserved region starts at the
+    // compacted length, not the pre-compaction one (which crashed).
+    var tail = asio::FlatBuffer { .. };
+    var fill: u8[1000] = [7; 1000];
+    for i in 4 { assert(asio::append(tail, fill[..])); }
+    asio::consume(tail, 3990);
+    let region2 = asio::prepare(tail, 200);
+    assert(region2.len == 200);
+    for i in 5 { region2[i] = 'v' + i as u8; }
+    asio::commit(tail, tail.data.len - region2.len, 5);
+    assert(asio::size(tail) == 15);
+    let kept = asio::view(tail);
+    for i in 10 { assert(kept[i] == 7); }
+    assert(kept[10..15] == "vwxyz"[..]);
+
     print("buffer ok");
 }

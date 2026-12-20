@@ -186,7 +186,7 @@ and framing helpers that keep the parser copying nothing. Unread bytes are
 | `commit(b, old, got)` | keep `got` of the bytes `prepare` reserved |
 | `find(b, needle) -> i64` | first occurrence **as an offset from the read cursor**, or -1 |
 
-Typical loop: `let old = b.data.len; let n = read(b.prepare(b, 4096)); b.commit(b, old, n);`
+Typical loop: `let region = b.prepare(b, 4096); let old = b.data.len - region.len; let n = read(region); b.commit(b, old, n);` (capture `old` after `prepare` — it may compact, shrinking `data.len`).
 then parse `b.view(b)`.
 
 The eager zeroing of the declared capacity is the one measurement Goost loses
