@@ -597,11 +597,15 @@ fn put_int(o: Out&, v: i64) {
     if v == 0 { put(o, "0"); return; }
     var digits: u8[20] = [0; 20];
     var n: i64 = 0;
+    // Work with x negative throughout: negating i64 min would overflow,
+    // so the magnitude is never formed. Division truncates toward zero
+    // but % is Euclidean (never negative), so the last digit comes from
+    // x - (x / 10) * 10, which is in -9..0.
     var x = v;
     var neg = x < 0;
-    if neg { x = -x; }
-    while x > 0 {
-        digits[n] = ('0' + (x % 10)) as u8;
+    if !neg { x = -x; }
+    while x < 0 {
+        digits[n] = ('0' - (x - (x / 10) * 10)) as u8;
         n += 1;
         x /= 10;
     }
@@ -665,8 +669,26 @@ fn write_response(out: u8[>..]&, status: u16, body: const u8[:], keep_alive: boo
 }
 
 // A chunked response, for a body whose length is not known up front.
+// The size line is hexadecimal (RFC 9112), lowercase, most-significant
+// nibble first. An empty chunk is skipped silently: its size line would
+// be "0", which is the terminating chunk, so writing it would end the
+// body early. Callers finish with write_last_chunk.
 fn write_response_chunk(out: u8[>..]&, chunk: const u8[:]) {
-    format(out, chunk.len, "\r\n");
+    if chunk.len == 0 { return; }
+    var digits: u8[16] = [0; 16];
+    var n: i64 = 0;
+    var x = chunk.len;
+    while x > 0 {
+        let d = x % 16;
+        digits[n] = (if d < 10 { '0' + d } else { 'a' + (d - 10) }) as u8;
+        n += 1;
+        x /= 16;
+    }
+    while n > 0 {
+        n -= 1;
+        format(out, digits[n..n + 1]);
+    }
+    format(out, "\r\n");
     format(out, chunk, "\r\n");
 }
 

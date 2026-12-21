@@ -2,6 +2,14 @@
 import goost from "../../..";
 import goost.beast;
 
+fn check_put_int(v: i64, want: const u8[:]) {
+    var buf: u8[32] = [0; 32];
+    var o = beast::out(buf[..]);
+    beast::put_int(o, v);
+    assert(!o.overflow);
+    assert(buf[..o.at] == want);
+}
+
 fn main() {
     // A request head, with the fields Beast would copy into a message.
     let req_text = "GET /path?q=1 HTTP/1.1\r\nHost: example.com\r\nConnection: keep-alive\r\nX:  a b \r\n\r\n";
@@ -182,6 +190,42 @@ fn main() {
     var creq_out: u8[>..] = [];
     beast::write_request(creq_out, beast::Method.Get, "/x", "host", "", true);
     assert(creq_out == "GET /x HTTP/1.1\r\nHost: host\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"[..]);
+
+    // Chunked writing: sizes are hex, so 16 bytes is "10" and 255 is
+    // "ff" (decimal would decode as 22 and fail on "255" as hex 597).
+    // An empty chunk is skipped, not written as the terminating "0".
+    // The whole wire form must decode back through chunked_step.
+    var wire: u8[>..] = [];
+    beast::write_response_chunk(wire, "hello");
+    beast::write_response_chunk(wire, "0123456789abcdef");
+    beast::write_response_chunk(wire, "");
+    var big: u8[255] = [0; 255];
+    for i in 255 { big[i] = 'x'; }
+    beast::write_response_chunk(wire, big[..]);
+    beast::write_last_chunk(wire);
+    assert(wire[..36] == "5\r\nhello\r\n10\r\n0123456789abcdef\r\nff\r\n"[..]);
+    var ch5 = beast::Chunked { .. };
+    var decoded: u8[512] = [0; 512];
+    var at5: i64 = 0;
+    let used5 = beast::chunked_step(ch5, wire[..], decoded[..], at5);
+    assert(ch5.done);
+    assert(used5 == wire.len);
+    assert(at5 == 5 + 16 + 255);
+    assert(decoded[..21] == "hello0123456789abcdef"[..]);
+    var tail_ok = true;
+    var ti: i64 = 21;
+    while ti < at5 {
+        if decoded[ti] != 'x' { tail_ok = false; }
+        ti += 1;
+    }
+    assert(tail_ok);
+
+    // put_int at the edges, including i64 min, whose magnitude cannot
+    // be formed by negation.
+    check_put_int(0, "0");
+    check_put_int(-42, "-42");
+    check_put_int(1234567890123, "1234567890123");
+    check_put_int(-9223372036854775807 - 1, "-9223372036854775808");
 
     // Field limit: MAX_FIELDS (24) fields parse fine; the 25th is Parse.Bad
     // (which http_server answers 400), not HeaderTooLarge/431 — that is only
