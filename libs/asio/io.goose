@@ -337,7 +337,12 @@ fn cancel_fd(c: Context&, fd: i32) {
     guard i < c.rds.len else { return; }
     if c.rds[i].active {
         let tag = c.rds[i].tag;
-        complete_read(c, fd, Event { op: Op.Read, tag: tag, fd: fd, n: 0, err: Err.Aborted });
+        // A pending accept is not a read: report it as Op.Accept with
+        // n == -1, matching on_readable's accept-error convention, so a
+        // handler matching on Op.Accept sees the cancellation.
+        let op = if c.rds[i].kind == KIND_ACCEPT { Op.Accept } else { Op.Read };
+        let n = if op == Op.Accept { -1 } else { 0 };
+        complete_read(c, fd, Event { op: op, tag: tag, fd: fd, n: n, err: Err.Aborted });
     }
     if c.wrs[i].active {
         let kind = c.wrs[i].kind;
@@ -539,7 +544,9 @@ fn on_error(c: Context&, fd: i32) {
     if e == 0 { e = ECONNRESET; }
     if c.rds[i].active {
         let tag = c.rds[i].tag;
-        complete_read(c, fd, Event { op: Op.Read, tag: tag, fd: fd, n: 0, err: errno_to_err(e) });
+        let op = if c.rds[i].kind == KIND_ACCEPT { Op.Accept } else { Op.Read };
+        let n = if op == Op.Accept { -1 } else { 0 };
+        complete_read(c, fd, Event { op: op, tag: tag, fd: fd, n: n, err: errno_to_err(e) });
     }
     if c.wrs[i].active {
         let kind = c.wrs[i].kind;

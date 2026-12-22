@@ -1,5 +1,6 @@
 // Cancellation and error reporting: a pending read reports Aborted when the
-// socket is closed through the context, a peer that shuts down reports Eof,
+// socket is closed through the context (a pending accept as Op.Accept),
+// a peer that shuts down reports Eof,
 // and connecting to a closed port reports Refused.
 import goost from "../../..";
 import goost.io;
@@ -85,6 +86,21 @@ fn main() {
         asio::close(ctx, dead2);
     };
     assert(refused);
+
+    // --- closing an acceptor aborts its pending accept as Op.Accept -------
+    var acc2 = asio::Acceptor { .. };
+    assert(asio::listen(acc2, asio::make_endpoint(0x7f000001, 0), 8) == asio::Err.Ok);
+    assert(asio::async_accept(ctx, acc2, 5) == asio::Err.Ok);
+    var got_accept_abort = false;
+    asio::close(ctx, acc2);
+    let n_accept = ctx.run() { ev =>
+        assert(ev.op == asio::Op.Accept);
+        assert(ev.tag == 5);
+        assert(ev.err == asio::Err.Aborted);
+        assert(ev.n == -1);
+        got_accept_abort = true;
+    };
+    assert(n_accept == 1 && got_accept_abort);
 
     print("errors ok");
 }
