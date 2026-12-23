@@ -274,12 +274,13 @@ fn status_text(code: u16) -> const u8[:] {
     return "Unknown";
 }
 
-// Version text ("HTTP/1.1") to a minor version; false if it is not HTTP/1.x.
+// Version text ("HTTP/1.1") to a minor version; false unless it is HTTP/1.0
+// or HTTP/1.1, the only versions the framing and keep-alive rules cover.
 fn parse_version(s: const u8[:]) -> u8, bool {
     guard s.len == 8 else { return 0, false; }
     guard eq(s[..5], "HTTP/") else { return 0, false; }
     guard s[5] == '1' && s[6] == '.' else { return 0, false; }
-    guard s[7] >= '0' && s[7] <= '9' else { return 0, false; }
+    guard s[7] == '0' || s[7] == '1' else { return 0, false; }
     return s[7] - '0', true;
 }
 

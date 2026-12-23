@@ -68,6 +68,17 @@ fn main() {
     assert(okkt == beast::Parse.Ok);
     assert(rkt.keep_alive);
 
+    // Only HTTP/1.0 and HTTP/1.1 are accepted, in both parsers: a later
+    // minor (1.9) or another major (2.0) is Bad, not silently 1.x-like.
+    let _, bad19 = beast::parse_request_head("GET / HTTP/1.9\r\n\r\n");
+    assert(bad19 == beast::Parse.Bad);
+    let _, bad20 = beast::parse_request_head("GET / HTTP/2.0\r\n\r\n");
+    assert(bad20 == beast::Parse.Bad);
+    let _, sbad19 = beast::parse_response_head("HTTP/1.9 200 OK\r\n\r\n");
+    assert(sbad19 == beast::Parse.Bad);
+    let _, sbad20 = beast::parse_response_head("HTTP/2.0 200 OK\r\n\r\n");
+    assert(sbad20 == beast::Parse.Bad);
+
     // Content-Length and body.
     let post = "POST /p HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello";
     let preq, pok = beast::parse_request_head(post);

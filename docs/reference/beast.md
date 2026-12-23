@@ -61,7 +61,7 @@ folded lines and control bytes in values (except tabs) are rejected.
 | `LengthAndTransferEncoding` | both framing headers occurred |
 | `DuplicateLength` | a repeated `Content-Length`, identical or conflicting |
 | `InvalidLength` | an empty, non-decimal, comma-separated or excessive length |
-| `UnsupportedTransferEncoding` | anything except a single `chunked` value in HTTP/1.1 or later minor revisions |
+| `UnsupportedTransferEncoding` | anything except a single `chunked` value in HTTP/1.1 |
 | `DuplicateTransferEncoding` | a repeated `Transfer-Encoding` |
 
 `framing_error_text(error) -> const u8[:]` returns a static diagnostic string
