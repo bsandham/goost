@@ -211,12 +211,14 @@ fn write_all_blocking(s: Socket, data: const u8[:]) -> i64 {
 
 fn shutdown_both(s: Socket) { if s.fd >= 0 { shutdown(s.fd, SHUT_RDWR); } }
 
-fn close(s: Socket) {
+// By reference, so clearing fd reaches the caller: a by-value close
+// would leave is_open(s) true and a second close could close a reused fd.
+fn close(s: Socket&) {
     if s.fd >= 0 { close(s.fd); s.fd = -1; }
 }
 
 // asio's socket::close(): pending operations complete with operation_aborted.
-fn close(c: Context&, s: Socket) {
+fn close(c: Context&, s: Socket&) {
     if s.fd < 0 { return; }
     cancel_fd(c, s.fd);
     forget_fd(c, s.fd);
@@ -278,11 +280,11 @@ fn accept_blocking(a: Acceptor, out: Socket&) -> Err {
     }
 }
 
-fn close(a: Acceptor) {
+fn close(a: Acceptor&) {
     if a.fd >= 0 { close(a.fd); a.fd = -1; }
 }
 
-fn close(c: Context&, a: Acceptor) {
+fn close(c: Context&, a: Acceptor&) {
     if a.fd < 0 { return; }
     cancel_fd(c, a.fd);
     forget_fd(c, a.fd);

@@ -31,6 +31,7 @@ fn main() {
         got_abort = true;
     };
     assert(n == 1 && got_abort);
+    assert(!asio::is_open(s));   // close cleared the caller's fd
 
     // --- a peer that shuts down gives Eof (with the bytes read so far) ----
     var c2 = asio::Socket { .. };
@@ -55,6 +56,9 @@ fn main() {
     assert(got_eof);
     asio::close(ctx, peer2);
     asio::close(c2);
+    assert(!asio::is_open(c2));
+    asio::close(c2);   // second close is a no-op, not a reused-fd close
+    assert(!asio::is_open(c2));
     asio::close(ctx, peer);
     asio::close(acc);
 
