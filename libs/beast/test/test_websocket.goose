@@ -37,6 +37,16 @@ fn main() {
     let plain = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
     let preq, _ = beast::parse_request_head(plain);
     assert(!beast::is_handshake(preq, plain));
+    // Nor is an upgrade that is not a GET, or one from a version-12 client
+    // (RFC 6455 §4.2.1 requires GET and Sec-WebSocket-Version 13).
+    let post = "POST /ws HTTP/1.1\r\nHost: example.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+    let postreq, postok = beast::parse_request_head(post);
+    assert(postok == beast::Parse.Ok);
+    assert(!beast::is_handshake(postreq, post));
+    let v12 = "GET /ws HTTP/1.1\r\nHost: example.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 12\r\n\r\n";
+    let v12req, v12ok = beast::parse_request_head(v12);
+    assert(v12ok == beast::Parse.Ok);
+    assert(!beast::is_handshake(v12req, v12));
 
     // Frames: short length, extended length, masking, FIN and opcode bits.
     var f: u8[>..] = [];

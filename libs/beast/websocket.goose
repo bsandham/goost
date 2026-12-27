@@ -65,10 +65,14 @@ fn handshake_response(out: u8[>..]&, key: const u8[:]) {
     end_head(out);
 }
 
-// Does this parsed request ask for a WebSocket upgrade?
+// Does this parsed request ask for a WebSocket upgrade? RFC 6455 §4.2.1:
+// the request is a GET carrying Sec-WebSocket-Version 13, alongside the
+// Upgrade/Connection tokens and the client's key.
 fn is_handshake(head: Request, buf: const u8[:]) -> bool {
+    if head.method != Method.Get { return false; }
     if !has_token(req_field(head, buf, "Upgrade"), "websocket") { return false; }
     if !has_token(req_field(head, buf, "Connection"), "upgrade") { return false; }
+    if !eq(req_field(head, buf, "Sec-WebSocket-Version"), "13") { return false; }
     return req_field(head, buf, "Sec-WebSocket-Key").len > 0;
 }
 
