@@ -79,6 +79,19 @@ fn main() {
     let _, sbad20 = beast::parse_response_head("HTTP/2.0 200 OK\r\n\r\n");
     assert(sbad20 == beast::Parse.Bad);
 
+    // The status code is exactly three digits: no reason phrase is fine,
+    // but a fourth digit or a junk byte after the code is Bad.
+    let bare, bareok = beast::parse_response_head("HTTP/1.1 200\r\n\r\n");
+    assert(bareok == beast::Parse.Ok);
+    assert(bare.status == 200);
+    let reason, reasonok = beast::parse_response_head("HTTP/1.1 200 OK\r\n\r\n");
+    assert(reasonok == beast::Parse.Ok);
+    assert(reason.status == 200);
+    let _, fourdigit = beast::parse_response_head("HTTP/1.1 2000\r\n\r\n");
+    assert(fourdigit == beast::Parse.Bad);
+    let _, junkcode = beast::parse_response_head("HTTP/1.1 200X\r\n\r\n");
+    assert(junkcode == beast::Parse.Bad);
+
     // Content-Length and body.
     let post = "POST /p HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello";
     let preq, pok = beast::parse_request_head(post);

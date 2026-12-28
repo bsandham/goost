@@ -436,6 +436,7 @@ fn parse_response_head(buf: const u8[:]) -> ResponseHead, Parse {
     if !vok { return ResponseHead { .. }, Parse.Bad; }
     res.minor = ver;
     if sp1 + 4 > eol { return ResponseHead { .. }, Parse.Bad; }
+    if sp1 + 4 < eol && buf[sp1 + 4] != ' ' { return ResponseHead { .. }, Parse.Bad; }
     let code, cok = parse_i64(buf[sp1 + 1..sp1 + 4]);
     if !cok || code < 100 || code > 599 { return ResponseHead { .. }, Parse.Bad; }
     res.status = code as u16;
