@@ -95,8 +95,10 @@ struct FrameHead {
 // forms; 127 is read as a 64-bit length and rejected when it would not fit an
 // i64, which no payload this library handles does. Frames the RFC forbids
 // outright are Parse.Bad, not the caller's problem: a set RSV bit (no
-// extension is negotiated), a reserved opcode (0x3-0x7, 0xB-0xF), and a
-// control frame that is fragmented or carries over 125 bytes (§5.5).
+// extension is negotiated), a reserved opcode (0x3-0x7, 0xB-0xF), a
+// control frame that is fragmented or carries over 125 bytes (§5.5), and
+// a non-minimal length encoding (§5.2: the 126 form for a length under
+// 126, or the 127 form for a length that fits the 126 form).
 fn parse_frame_head(buf: const u8[:]) -> FrameHead, Parse {
     if buf.len < 2 { return FrameHead { .. }, Parse.NeedMore; }
     var fh = FrameHead { .. };
@@ -117,6 +119,7 @@ fn parse_frame_head(buf: const u8[:]) -> FrameHead, Parse {
     } else if short == 126 {
         if buf.len < 4 { return FrameHead { .. }, Parse.NeedMore; }
         fh.len = (buf[2] as i64) * 256 + (buf[3] as i64);
+        if fh.len < 126 { return FrameHead { .. }, Parse.Bad; }
         at = 4;
     } else {
         if buf.len < 10 { return FrameHead { .. }, Parse.NeedMore; }
@@ -127,6 +130,7 @@ fn parse_frame_head(buf: const u8[:]) -> FrameHead, Parse {
             len = len * 256 + buf[i];
             i += 1;
         }
+        if len <= 0xffff { return FrameHead { .. }, Parse.Bad; }
         fh.len = len;
         at = 10;
     }

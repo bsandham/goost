@@ -110,6 +110,30 @@ fn main() {
     assert(head_result(0x01, 0) == beast::Parse.Ok);    // fragmented text
     assert(head_result(0x82, 126) == beast::Parse.NeedMore);
 
+    // Lengths must use the minimal encoding (§5.2): the 126 form only for
+    // 126..0xffff, the 127 form only above that. The boundary values on
+    // each side still parse.
+    var nm: u8[>..] = [];
+    nm.push(0x82); nm.push(0x7e); nm.push(0x00); nm.push(0x05);
+    let _, nm1 = beast::parse_frame_head(nm[..]);
+    assert(nm1 == beast::Parse.Bad);       // 5 in the 126 form
+    nm.clear();
+    nm.push(0x82); nm.push(0x7e); nm.push(0x00); nm.push(0x7e);
+    let nmh, nm2 = beast::parse_frame_head(nm[..]);
+    assert(nm2 == beast::Parse.Ok && nmh.len == 126);
+    nm.clear();
+    nm.push(0x82); nm.push(0x7f);
+    nm.push(0); nm.push(0); nm.push(0); nm.push(0);
+    nm.push(0); nm.push(0); nm.push(0x01); nm.push(0x2c);
+    let _, nm3 = beast::parse_frame_head(nm[..]);
+    assert(nm3 == beast::Parse.Bad);       // 300 in the 127 form
+    nm.clear();
+    nm.push(0x82); nm.push(0x7f);
+    nm.push(0); nm.push(0); nm.push(0); nm.push(0);
+    nm.push(0); nm.push(0x01); nm.push(0x00); nm.push(0x00);
+    let nmh2, nm4 = beast::parse_frame_head(nm[..]);
+    assert(nm4 == beast::Parse.Ok && nmh2.len == 65536);
+
     // Masking is its own inverse and stays in phase across pieces.
     var p: u8[>..] = [];
     format(p, "hello world");
