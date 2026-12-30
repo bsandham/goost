@@ -163,5 +163,26 @@ fn main() {
     let m2 = beast::next_mask(seed);
     assert(m1 != m2);
 
+    // A negative payload length is a caller bug; the head writers clamp
+    // it to 0 rather than wrapping it into a non-minimal length form.
+    var neg: u8[>..] = [];
+    var zero: u8[>..] = [];
+    beast::write_frame_head(neg, beast::OP_TEXT, true, -1, 0x11223344, true);
+    beast::write_frame_head(zero, beast::OP_TEXT, true, 0, 0x11223344, true);
+    assert(neg[..] == zero[..]);
+    neg.clear(); zero.clear();
+    beast::write_frame_head(neg, beast::OP_BINARY, true, -100, 0, false);
+    beast::write_frame_head(zero, beast::OP_BINARY, true, 0, 0, false);
+    assert(neg[..] == zero[..]);
+    var ndst: u8[32] = [0; 32];
+    var no = beast::out(ndst[..]);
+    beast::put_frame_head(no, beast::OP_TEXT, true, -1, 0x11223344, true);
+    var zdst: u8[32] = [0; 32];
+    var zo = beast::out(zdst[..]);
+    beast::put_frame_head(zo, beast::OP_TEXT, true, 0, 0x11223344, true);
+    assert(ndst[..no.at] == zdst[..zo.at]);
+    assert(beast::frame_head_len(-1, false) == 2);
+    assert(beast::frame_head_len(-1, true) == 6);
+
     print("websocket ok");
 }

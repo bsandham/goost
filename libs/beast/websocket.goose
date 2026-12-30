@@ -148,6 +148,9 @@ fn parse_frame_head(buf: const u8[:]) -> FrameHead, Parse {
 fn frame_len(fh: FrameHead) -> i64 { return fh.head_len + fh.len; }
 
 fn write_frame_head(out: u8[>..]&, opcode: u8, fin: bool, len: i64, mask: u32, masked: bool) {
+    // A negative length is a caller bug; 0 is the only safe encoding
+    // (casting it to u8 would wrap into a non-minimal length form).
+    let len = if len < 0 { 0 } else { len };
     var b0 = opcode & 0x0f;
     if fin { b0 |= FIN; }
     var mb: u8 = 0;
@@ -224,6 +227,9 @@ fn next_mask(seed: u64&) -> u32 {
 
 // Total bytes of a frame with this payload length and masking.
 fn frame_head_len(len: i64, masked: bool) -> i64 {
+    // A negative length is a caller bug; 0 is the only safe encoding
+    // (casting it to u8 would wrap into a non-minimal length form).
+    let len = if len < 0 { 0 } else { len };
     var n: i64 = 2;
     if len >= 126 { n = if len <= 0xffff { 4 } else { 10 }; }
     if masked { n += 4; }
@@ -233,6 +239,9 @@ fn frame_head_len(len: i64, masked: bool) -> i64 {
 // The same header into a bounded writer, so a session can queue several
 // replies in one buffer and write them with a single send.
 fn put_frame_head(o: Out&, opcode: u8, fin: bool, len: i64, mask: u32, masked: bool) {
+    // A negative length is a caller bug; 0 is the only safe encoding
+    // (casting it to u8 would wrap into a non-minimal length form).
+    let len = if len < 0 { 0 } else { len };
     var h: u8[14] = [0; 14];
     var at: i64 = 0;
     var b0 = opcode & 0x0f;
