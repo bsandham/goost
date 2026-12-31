@@ -134,6 +134,24 @@ fn main() {
     var at3: i64 = 0;
     assert(beast::chunked_step(ch3, "zz\r\n", out[..], at3) == -1);
 
+    // Chunk extensions are ignored, on data and terminating chunks alike;
+    // a bare ';' with nothing after it is still a framing error.
+    var ch_ext = beast::Chunked { .. };
+    var at_ext: i64 = 0;
+    let ext = "5;foo=bar\r\nhello\r\n0\r\n\r\n";
+    assert(beast::chunked_step(ch_ext, ext, out[..], at_ext) == ext.len);
+    assert(ch_ext.done);
+    assert(out[..at_ext] == "hello"[..]);
+    var ch_ext0 = beast::Chunked { .. };
+    var at_ext0: i64 = 0;
+    let ext0 = "5\r\nhello\r\n0;done=yes\r\n\r\n";
+    assert(beast::chunked_step(ch_ext0, ext0, out[..], at_ext0) == ext0.len);
+    assert(ch_ext0.done);
+    assert(out[..at_ext0] == "hello"[..]);
+    var ch_bare = beast::Chunked { .. };
+    var at_bare: i64 = 0;
+    assert(beast::chunked_step(ch_bare, "5;\r\nhello\r\n0\r\n\r\n", out[..], at_bare) == -1);
+
     // A chunk larger than the destination is refused.
     var ch4 = beast::Chunked { .. };
     var small: u8[4] = [0; 4];

@@ -505,7 +505,15 @@ fn chunked_step(ch: Chunked&, buf: const u8[:], out: u8[:], out_at: i64&) -> i64
             var size: i64 = 0;
             var digits: i64 = 0;
             var ok = true;
-            for c in line {
+            var i: i64 = 0;
+            while i < line.len {
+                let c = line[i];
+                // Chunk extensions (RFC 9112 section 7.1.1) are ignored, but
+                // a bare ';' with nothing after it is still a framing error.
+                if c == ';' {
+                    if i + 1 >= line.len { ok = false; }
+                    break;
+                }
                 var d: i64 = -1;
                 if c >= '0' && c <= '9' { d = c - '0'; }
                 else if c >= 'a' && c <= 'f' { d = c - 'a' + 10; }
@@ -514,6 +522,7 @@ fn chunked_step(ch: Chunked&, buf: const u8[:], out: u8[:], out_at: i64&) -> i64
                 size = size * 16 + d;
                 digits += 1;
                 if size > 0x7fffffffffffff { ok = false; break; }
+                i += 1;
             }
             if !ok || digits == 0 {
                 ch.at = 0;
