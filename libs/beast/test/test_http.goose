@@ -92,6 +92,24 @@ fn main() {
     let _, junkcode = beast::parse_response_head("HTTP/1.1 200X\r\n\r\n");
     assert(junkcode == beast::Parse.Bad);
 
+    // Start lines are validated too: the method is a token, the target
+    // holds no controls or HTAB, and the reason phrase no controls.
+    let _, badmethod = beast::parse_request_head("G@T / HTTP/1.1\r\n\r\n");
+    assert(badmethod == beast::Parse.Bad);
+    let _, badtarget = beast::parse_request_head("GET /\x01x HTTP/1.1\r\n\r\n");
+    assert(badtarget == beast::Parse.Bad);
+    let _, tabtarget = beast::parse_request_head("GET /\tx HTTP/1.1\r\n\r\n");
+    assert(tabtarget == beast::Parse.Bad);
+    let _, badreason = beast::parse_response_head("HTTP/1.1 200 O\x01K\r\n\r\n");
+    assert(badreason == beast::Parse.Bad);
+    // An unknown but well-formed method is still Method.Other, and
+    // obs-text is allowed in the target and the reason phrase.
+    let brew, brewok = beast::parse_request_head("BREW /caf\xe9 HTTP/1.1\r\n\r\n");
+    assert(brewok == beast::Parse.Ok);
+    assert(brew.method == beast::Method.Other);
+    let _, obsreason = beast::parse_response_head("HTTP/1.1 200 caf\xe9\r\n\r\n");
+    assert(obsreason == beast::Parse.Ok);
+
     // Content-Length and body.
     let post = "POST /p HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello";
     let preq, pok = beast::parse_request_head(post);

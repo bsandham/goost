@@ -170,15 +170,20 @@ fn head_line_end(buf: const u8[:], from: i64) -> i64, Parse {
 }
 
 // RFC 9112 section 5.1: whitespace before ':' must not disguise a framing
-// field. Field names are tokens, and values cannot contain control bytes
-// except HTAB. obs-fold is rejected rather than unfolded.
-fn valid_field(name: const u8[:], value: const u8[:]) -> bool {
-    if name.len == 0 { return false; }
-    for ch in name {
+// field. Field names and methods are tokens, and values cannot contain
+// control bytes except HTAB. obs-fold is rejected rather than unfolded.
+fn valid_token(text: const u8[:]) -> bool {
+    if text.len == 0 { return false; }
+    for ch in text {
         let alpha = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
         let digit = ch >= '0' && ch <= '9';
         if !alpha && !digit && find_byte("!#$%&'*+-.^_`|~", 0, ch) < 0 { return false; }
     }
+    return true;
+}
+
+fn valid_field(name: const u8[:], value: const u8[:]) -> bool {
+    if !valid_token(name) { return false; }
     for ch in value {
         if (ch < 32 && ch != '\t') || ch == 127 { return false; }
     }
@@ -379,6 +384,12 @@ fn parse_request_head(buf: const u8[:]) -> Request, Parse {
     if sp1 <= 0 { return Request { .. }, Parse.Bad; }
     let sp2 = find_byte(buf[..eol], sp1 + 1, ' ');
     if sp2 <= sp1 + 1 { return Request { .. }, Parse.Bad; }
+    // The method is a token (unknown tokens still map to Method.Other) and
+    // the target holds no controls, HTAB or DEL; obs-text stays allowed.
+    if !valid_token(buf[..sp1]) { return Request { .. }, Parse.Bad; }
+    for ch in buf[sp1 + 1..sp2] {
+        if ch <= 32 || ch == 127 { return Request { .. }, Parse.Bad; }
+    }
     let ver, vok = parse_version(buf[sp2 + 1..eol]);
     if !vok { return Request { .. }, Parse.Bad; }
     req.minor = ver;
@@ -439,6 +450,14 @@ fn parse_response_head(buf: const u8[:]) -> ResponseHead, Parse {
     if sp1 + 4 < eol && buf[sp1 + 4] != ' ' { return ResponseHead { .. }, Parse.Bad; }
     let code, cok = parse_i64(buf[sp1 + 1..sp1 + 4]);
     if !cok || code < 100 || code > 599 { return ResponseHead { .. }, Parse.Bad; }
+    // Reason phrase after the single SP: HTAB, SP, VCHAR and obs-text only.
+    if sp1 + 4 < eol {
+        for ch in buf[sp1 + 5..eol] {
+            if (ch < 32 && ch != '\t') || ch == 127 {
+                return ResponseHead { .. }, Parse.Bad;
+            }
+        }
+    }
     res.status = code as u16;
     res.body_len = -1;
     res.keep_alive = ver >= 1;
