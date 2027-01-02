@@ -79,6 +79,23 @@ fn main() {
     assert(hok == beast::Parse.Ok);
     assert(hh.len == 70000);
 
+    // A maximal 127-form length (i64 max) parses, and frame_len
+    // saturates at i64 max instead of wrapping negative once the head
+    // is added — a negative total would slip past buffer-size checks.
+    var maxf: u8[>..] = [];
+    maxf.push(0x82);
+    maxf.push(0x7f);
+    maxf.push(0x7f);
+    var mi: i64 = 0;
+    while mi < 7 {
+        maxf.push(0xff);
+        mi += 1;
+    }
+    let mh, mok = beast::parse_frame_head(maxf[..]);
+    assert(mok == beast::Parse.Ok);
+    assert(mh.len == 0x7fffffffffffffff);
+    assert(beast::frame_len(mh) == 0x7fffffffffffffff);
+
     // Two bytes are enough to know a small frame's opcode, but not its
     // payload; the parser says NeedMore until the whole header arrives.
     let _, nok = beast::parse_frame_head(f[..1]);

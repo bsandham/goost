@@ -144,8 +144,16 @@ fn parse_frame_head(buf: const u8[:]) -> FrameHead, Parse {
     return fh, Parse.Ok;
 }
 
-// How many bytes the whole frame occupies.
-fn frame_len(fh: FrameHead) -> i64 { return fh.head_len + fh.len; }
+// How many bytes the whole frame occupies. Saturates at i64 max: a
+// maximal 127-form length plus the head would otherwise wrap negative,
+// and callers comparing against their buffer size must see "too big",
+// never a small or negative total.
+fn frame_len(fh: FrameHead) -> i64 {
+    if fh.len > 0x7fffffffffffffff - fh.head_len {
+        return 0x7fffffffffffffff;
+    }
+    return fh.head_len + fh.len;
+}
 
 fn write_frame_head(out: u8[>..]&, opcode: u8, fin: bool, len: i64, mask: u32, masked: bool) {
     // A negative length is a caller bug; 0 is the only safe encoding
